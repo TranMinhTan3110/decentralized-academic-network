@@ -14,6 +14,15 @@ export interface HeaderSearchSuggestion {
     fileExtension?: string;
 }
 
+export interface HeaderSearchUserSuggestion {
+    id: string;
+    fullName: string;
+    username?: string;
+    avatarUrl?: string;
+    universityName?: string;
+    badge?: string;
+}
+
 export interface HeaderProps {
     menuOpen?: boolean;
     onToggleMenu?: () => void;
@@ -30,6 +39,8 @@ export interface HeaderProps {
     searchSuggestions?: HeaderSearchSuggestion[];
     onRecentSearchSelect?: (keyword: string) => void;
     onSuggestionSelect?: (suggestion: HeaderSearchSuggestion) => void;
+    userSuggestions?: HeaderSearchUserSuggestion[];
+    onUserSelect?: (user: HeaderSearchUserSuggestion) => void;
     onViewAllResults?: (keyword: string) => void;
 }
 
@@ -49,14 +60,17 @@ export function Header({
     searchSuggestions = [],
     onRecentSearchSelect,
     onSuggestionSelect,
+    userSuggestions = [],
+    onUserSelect,
     onViewAllResults,
 }: HeaderProps) {
     const [searchFocused, setSearchFocused] = useState(false);
     const trimmedQuery = query.trim();
     const recentToShow = trimmedQuery.length === 0 ? recentSearches.slice(0, 4) : [];
     const showSuggestions = trimmedQuery.length >= 2 && searchSuggestions.length > 0;
+    const showUsers = trimmedQuery.length >= 2 && userSuggestions.length > 0;
     const showViewAll = trimmedQuery.length >= 2;
-    const showPanel = searchFocused && (recentToShow.length > 0 || showSuggestions || showViewAll);
+    const showPanel = searchFocused && (recentToShow.length > 0 || showSuggestions || showUsers || showViewAll);
 
     const handleLogoutClick = () => {
         Swal.fire({
@@ -182,6 +196,41 @@ export function Header({
                             </div>
                         )}
 
+                        {showUsers && (
+                            <div className="px-2 py-2 border-t border-[#F1F5F9]">
+                                <p className="px-2 pt-1 pb-1.5 text-[10px] font-bold tracking-wider uppercase text-[#94A3B8]">
+                                    Người dùng
+                                </p>
+                                {userSuggestions.map((user) => (
+                                    <button
+                                        key={user.id}
+                                        type="button"
+                                        className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-[#F6F7FB] transition-colors text-left"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            closePanel();
+                                            onUserSelect?.(user);
+                                        }}
+                                    >
+                                        <Avatar name={user.fullName} avatar={user.avatarUrl} size="sm" />
+                                        <span className="min-w-0">
+                                            <span className="block text-xs font-semibold text-[#0F172A] truncate">
+                                                {user.fullName}
+                                            </span>
+                                            <span className="block text-[11px] text-[#64748B] truncate">
+                                                {[
+                                                    user.username ? `@${user.username}` : '',
+                                                    user.universityName,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ') || user.badge || 'Thành viên'}
+                                            </span>
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         {showViewAll && (
                             <button
                                 type="button"
@@ -200,14 +249,14 @@ export function Header({
                 )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-                {/* Bell hidden on very narrow screens < 380px to provide sufficient space for search input */}
-                <div className="hidden min-[380px]:inline-flex items-center justify-center">
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+                {/* Bell stays reachable on every width; the upload shortcut yields space on very narrow screens. */}
+                <div className="inline-flex items-center justify-center">
                     <NotificationPopover isAuthenticated={isAuthenticated} />
                 </div>
                 <Link
                     to="/upload"
-                    className="p-2 text-[#475569] hover:text-[#4F46E5] hover:bg-[#EEF2FF] rounded-full transition-colors inline-flex items-center justify-center"
+                    className="inline-flex items-center justify-center p-1.5 sm:p-2 text-[#475569] hover:text-[#4F46E5] hover:bg-[#EEF2FF] rounded-full transition-colors"
                     title="Tải tài liệu"
                 >
                     <FileUp size={18} strokeWidth={1.9} aria-hidden="true" />
@@ -215,11 +264,13 @@ export function Header({
 
                 {isAuthenticated && currentUser ? (
                     <button
-                        className="flex items-center gap-2 pl-1.5 pr-3 py-1 border border-[#E6E8F0] text-xs rounded-full bg-white hover:bg-[#F6F7FB] hover:border-[#C7D2FE] transition-all whitespace-nowrap cursor-pointer shadow-2xs"
+                        className="flex items-center gap-2 pl-1.5 pr-2 min-[400px]:pr-3 py-1 border border-[#E6E8F0] text-xs rounded-full bg-white hover:bg-[#F6F7FB] hover:border-[#C7D2FE] transition-all whitespace-nowrap cursor-pointer shadow-2xs"
                         onClick={handleLogoutClick}
                         aria-label="Đăng xuất"
                     >
-                        <Avatar user={currentUser} size="sm" />
+                        <span className="hidden min-[400px]:inline-flex">
+                            <Avatar user={currentUser} size="sm" />
+                        </span>
                         <span className="hidden md:inline font-semibold text-[#0F172A] max-w-[130px] truncate">{currentUser.name}</span>
                         <LogOut size={15} aria-hidden="true" className="shrink-0 text-[#94A3B8] hover:text-[#F43F5E]" />
                     </button>
