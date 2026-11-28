@@ -172,6 +172,9 @@ export interface CommentItemDto {
   likeCount: number;
   author?: AuthorSummary;
   replies?: CommentItemDto[];
+  moderationLabel?: 'NORMAL_NEUTRAL' | 'CONSTRUCTIVE' | 'TOXIC_OFFENSIVE' | string;
+  moderationScore?: number;
+  isFlagged?: boolean;
   createdAt: string;
 }
 
