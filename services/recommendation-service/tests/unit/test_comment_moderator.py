@@ -115,7 +115,40 @@ def test_constructive_feedback_and_anti_farming_context_guard():
 
 
 def test_phobert_finetuned_model_inference_branches():
-    import torch
+    import math
+    import sys
+
+    class FakeScalar:
+        def __init__(self, val):
+            self.val = val
+
+        def item(self):
+            return self.val
+
+    class FakeProbs:
+        def __init__(self, values):
+            self.values = values
+
+        def __getitem__(self, idx):
+            return FakeScalar(self.values[idx])
+
+    fake_torch = MagicMock()
+    fake_torch.no_grad.return_value.__enter__.return_value = None
+    fake_torch.no_grad.return_value.__exit__.return_value = None
+
+    def fake_softmax(logits, dim=-1):
+        row = logits[0]
+        exps = [math.exp(x) for x in row]
+        total = sum(exps)
+        return [FakeProbs([e / total for e in exps])]
+
+    def fake_argmax(probs):
+        vals = probs.values
+        best_idx = max(range(len(vals)), key=lambda i: vals[i])
+        return FakeScalar(best_idx)
+
+    fake_torch.softmax.side_effect = fake_softmax
+    fake_torch.argmax.side_effect = fake_argmax
 
     mod = PhoBERTCommentModerator()
     mod._load_attempted = True
@@ -123,7 +156,7 @@ def test_phobert_finetuned_model_inference_branches():
 
     mock_tokenizer = MagicMock()
     mock_input_batch = MagicMock()
-    mock_input_batch.to.return_value = {"input_ids": torch.tensor([[1, 2, 3]])}
+    mock_input_batch.to.return_value = {"input_ids": [[1, 2, 3]]}
     mock_tokenizer.return_value = mock_input_batch
     mod._tokenizer = mock_tokenizer
 
@@ -131,46 +164,48 @@ def test_phobert_finetuned_model_inference_branches():
     mock_model.config.id2label = {0: "TOXIC_OFFENSIVE", 1: "NORMAL_NEUTRAL", 2: "CONSTRUCTIVE"}
     mod._model = mock_model
 
-    # Branch A: High-confidence TOXIC (>= 0.90) -> REJECT
-    out_toxic_high = MagicMock()
-    out_toxic_high.logits = torch.tensor([[5.0, -2.0, -2.0]])
-    mock_model.return_value = out_toxic_high
-    mod._predict_cached.cache_clear()
-    res_a = mod.moderate("Bình luận công kích cá nhân")
-    assert res_a["label"] == "TOXIC_OFFENSIVE"
-    assert res_a["action_suggested"] == "REJECT"
+    with patch.dict(sys.modules, {"torch": fake_torch}):
+        # Branch A: High-confidence TOXIC (>= 0.90) -> REJECT
+        out_toxic_high = MagicMock()
+        out_toxic_high.logits = [[5.0, -2.0, -2.0]]
+        mock_model.return_value = out_toxic_high
+        mod._predict_cached.cache_clear()
+        res_a = mod.moderate("Bình luận công kích cá nhân")
+        assert res_a["label"] == "TOXIC_OFFENSIVE"
+        assert res_a["action_suggested"] == "REJECT"
 
-    # Branch B: Moderate TOXIC (0.80 <= conf < 0.90) -> HIDE_AND_FLAG
-    out_toxic_mid = MagicMock()
-    out_toxic_mid.logits = torch.tensor([[2.1, 0.3, -1.5]])  # softmax[0] ~ 0.84
-    mock_model.return_value = out_toxic_mid
-    mod._predict_cached.cache_clear()
-    res_b = mod.moderate("Bình luận hơi gay gắt một chút")
-    assert res_b["label"] == "TOXIC_OFFENSIVE"
-    assert res_b["action_suggested"] == "HIDE_AND_FLAG"
+        # Branch B: Moderate TOXIC (0.80 <= conf < 0.90) -> HIDE_AND_FLAG
+        out_toxic_mid = MagicMock()
+        out_toxic_mid.logits = [[2.1, 0.3, -1.5]]  # softmax[0] ~ 0.84
+        mock_model.return_value = out_toxic_mid
+        mod._predict_cached.cache_clear()
+        res_b = mod.moderate("Bình luận hơi gay gắt một chút")
+        assert res_b["label"] == "TOXIC_OFFENSIVE"
+        assert res_b["action_suggested"] == "HIDE_AND_FLAG"
 
-    # Branch C: Mild complaint (< 0.80 toxic confidence, e.g. 70%) -> Downgraded to NORMAL_NEUTRAL APPROVE
-    out_toxic_low = MagicMock()
-    out_toxic_low.logits = torch.tensor([[1.2, 0.4, -1.5]])  # softmax[0] ~ 0.66
-    mock_model.return_value = out_toxic_low
-    mod._predict_cached.cache_clear()
-    res_c = mod.moderate("Tài liệu gì chán quá")
-    assert res_c["label"] == "NORMAL_NEUTRAL"
-    assert res_c["action_suggested"] == "APPROVE"
+        # Branch C: Mild complaint (< 0.80 toxic confidence, e.g. 66%) -> Downgraded to NORMAL_NEUTRAL APPROVE
+        out_toxic_low = MagicMock()
+        out_toxic_low.logits = [[1.2, 0.4, -1.5]]  # softmax[0] ~ 0.66
+        mock_model.return_value = out_toxic_low
+        mod._predict_cached.cache_clear()
+        res_c = mod.moderate("Tài liệu gì chán quá")
+        assert res_c["label"] == "NORMAL_NEUTRAL"
+        assert res_c["action_suggested"] == "APPROVE"
 
-    # Branch D: CONSTRUCTIVE prediction -> HIGHLIGHT_AND_REWARD
-    out_const = MagicMock()
-    out_const.logits = torch.tensor([[-2.0, -1.0, 4.5]])
-    mock_model.return_value = out_const
-    mod._predict_cached.cache_clear()
-    res_d = mod.moderate("Góp ý bổ sung định lý đạo hàm ở trang 4")
-    assert res_d["label"] == "CONSTRUCTIVE"
-    assert res_d["action_suggested"] == "HIGHLIGHT_AND_REWARD"
+        # Branch D: CONSTRUCTIVE prediction -> HIGHLIGHT_AND_REWARD
+        out_const = MagicMock()
+        out_const.logits = [[-2.0, -1.0, 4.5]]
+        mock_model.return_value = out_const
+        mod._predict_cached.cache_clear()
+        res_d = mod.moderate("Góp ý bổ sung định lý đạo hàm ở trang 4")
+        assert res_d["label"] == "CONSTRUCTIVE"
+        assert res_d["action_suggested"] == "HIGHLIGHT_AND_REWARD"
 
-    # Branch E: NORMAL_NEUTRAL prediction with untrusted external URL -> returns URL HIDE_AND_FLAG verdict
-    out_norm = MagicMock()
-    out_norm.logits = torch.tensor([[-2.0, 4.5, -2.0]])
-    mock_model.return_value = out_norm
-    mod._predict_cached.cache_clear()
-    res_e = mod.moderate("Xem thêm tại https://unknown-external-site.org/page nhé")
-    assert res_e["action_suggested"] == "HIDE_AND_FLAG"
+        # Branch E: NORMAL_NEUTRAL prediction with untrusted external URL -> returns URL HIDE_AND_FLAG verdict
+        out_norm = MagicMock()
+        out_norm.logits = [[-2.0, 4.5, -2.0]]
+        mock_model.return_value = out_norm
+        mod._predict_cached.cache_clear()
+        res_e = mod.moderate("Xem thêm tại https://unknown-external-site.org/page nhé")
+        assert res_e["action_suggested"] == "HIDE_AND_FLAG"
+
