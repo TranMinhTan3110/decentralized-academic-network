@@ -37,6 +37,18 @@ public class DocumentComment {
     @Column(name = "like_count")
     private Integer likeCount = 0;
 
+    @Builder.Default
+    @Column(name = "moderation_label", length = 40)
+    private String moderationLabel = "NORMAL_NEUTRAL";
+
+    @Builder.Default
+    @Column(name = "moderation_score")
+    private Double moderationScore = 0.95;
+
+    @Builder.Default
+    @Column(name = "is_flagged")
+    private Boolean isFlagged = false;
+
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
 
