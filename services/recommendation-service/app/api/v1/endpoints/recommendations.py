@@ -9,8 +9,11 @@ from app.schemas.recommendation import (
     RecommendationResponse,
     KnowledgeGraphResponse,
     OriginalityCheckResponse,
+    CommentModerateRequest,
+    CommentModerateResponse,
 )
 from app.services.recommendation_service import RecommendationService
+from app.services.comment_moderator import comment_moderator_service
 
 router = APIRouter()
 
@@ -104,4 +107,35 @@ def get_document_originality(
     return ApiResponse.ok(
         data=result,
         message="Kiểm tra độ nguyên bản tài liệu thành công"
+    )
+
+
+@router.post(
+    "/comments/moderate",
+    response_model=ApiResponse[CommentModerateResponse],
+    summary="Kiểm duyệt bình luận học thuật đa tầng bằng mô hình Fine-tuned PhoBERT (3 nhãn + Đối chiếu ngữ cảnh tài liệu)"
+)
+def moderate_academic_comment(
+    request: CommentModerateRequest,
+    db: Session = Depends(get_db),
+):
+    result = comment_moderator_service.moderate(
+        comment_text=request.content,
+        document_id=request.document_id,
+        document_context=request.document_context,
+        db=db,
+    )
+    response_data = CommentModerateResponse(
+        content=request.content,
+        label=result["label"],
+        confidence=result["confidence"],
+        is_toxic=result["is_toxic"],
+        is_constructive=result["is_constructive"],
+        action_suggested=result["action_suggested"],
+        reason=result["reason"],
+        engine=result.get("engine", "PhoBERT-FineTuned"),
+    )
+    return ApiResponse.ok(
+        data=response_data,
+        message="Kiểm duyệt bình luận bằng PhoBERT AI thành công"
     )
