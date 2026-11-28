@@ -116,7 +116,8 @@ export const IpfsProofCertificate: React.FC<IpfsProofCertificateProps> = ({
                 type="button"
                 onClick={() => setShowTooltip(!showTooltip)}
                 className="text-slate-400 hover:text-cyan-300 transition-colors inline-flex items-center justify-center p-0.5"
-                title="Bấm để xem giải thích ý nghĩa"
+                title="Bấm để xem thông tin ý nghĩa"
+                aria-label="Xem thông tin chứng thực số"
               >
                 <HelpCircle size={13} />
               </button>
