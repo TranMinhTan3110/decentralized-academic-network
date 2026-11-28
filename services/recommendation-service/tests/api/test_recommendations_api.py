@@ -45,3 +45,19 @@ def test_get_document_originality_api(client):
     assert data["success"] is True
     assert "originality_score" in data["data"]
 
+
+def test_moderate_academic_comment_api(client):
+    res = client.post(
+        "/api/v1/recommendations/comments/moderate",
+        json={
+            "content": "Ở câu 3 trang 2 bài giải bị nhầm công thức đạo hàm, tác giả nên sửa lại thành 2x mới đúng nhé.",
+            "document_context": "Đề cương Giải tích 1: Đạo hàm và tích phân",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert data["data"]["label"] == "CONSTRUCTIVE"
+    assert data["data"]["is_constructive"] is True
+
+
