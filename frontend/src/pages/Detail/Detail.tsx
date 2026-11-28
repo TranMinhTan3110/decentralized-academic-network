@@ -1985,6 +1985,7 @@ export function Detail() {
                               type="button"
                               onClick={() => handleLikeComment(c.id)}
                               data-testid={`like-comment-btn-${c.id}`}
+                              aria-label={`Thả tim bình luận (${c.likeCount || 0})`}
                               className={`inline-flex items-center gap-1 font-bold transition-colors cursor-pointer ${
                                 isLikedComment
                                   ? 'text-rose-500'
@@ -2139,6 +2140,7 @@ export function Detail() {
                                       type="button"
                                       onClick={() => handleLikeComment(reply.id)}
                                       data-testid={`like-comment-btn-${reply.id}`}
+                                      aria-label={`Thả tim phản hồi (${reply.likeCount || 0})`}
                                       className={`inline-flex items-center gap-1 font-bold transition-colors cursor-pointer ${
                                         isLikedReply
                                           ? 'text-rose-500'
