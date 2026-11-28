@@ -130,11 +130,10 @@ export const IpfsProofCertificate: React.FC<IpfsProofCertificateProps> = ({
         <button
           type="button"
           onClick={() => setShowQr(!showQr)}
-          className={`px-2.5 py-1.5 rounded-xl border transition-all text-xs flex items-center gap-1.5 shadow-sm ${
-            showQr
+          className={`px-2.5 py-1.5 rounded-xl border transition-all text-xs flex items-center gap-1.5 shadow-sm ${showQr
               ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-bold shadow-cyan-500/20'
               : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:text-white'
-          }`}
+            }`}
           title="Xem mã QR quét trên điện thoại"
         >
           <QrCode size={14} />
@@ -252,8 +251,8 @@ export const IpfsProofCertificate: React.FC<IpfsProofCertificateProps> = ({
                   isHighOriginality
                     ? 'stroke-emerald-400'
                     : isMediumOriginality
-                    ? 'stroke-amber-400'
-                    : 'stroke-rose-500'
+                      ? 'stroke-amber-400'
+                      : 'stroke-rose-500'
                 }
                 strokeWidth="5"
                 strokeDasharray={circumference}
@@ -278,13 +277,12 @@ export const IpfsProofCertificate: React.FC<IpfsProofCertificateProps> = ({
               <Sparkles size={12} className="text-amber-400 shrink-0" />
               Độ nguyên bản AI (NLP)
             </div>
-            <div className={`text-xs font-extrabold mt-0.5 truncate ${
-              isHighOriginality
+            <div className={`text-xs font-extrabold mt-0.5 truncate ${isHighOriginality
                 ? 'text-emerald-300'
                 : isMediumOriginality
-                ? 'text-amber-300'
-                : 'text-rose-400'
-            }`}>
+                  ? 'text-amber-300'
+                  : 'text-rose-400'
+              }`}>
               {originality?.status_label || (isHighOriginality ? 'Nguyên bản rất cao' : 'Đạt chuẩn học thuật')}
             </div>
             <p className="text-[10.5px] text-slate-400 leading-tight mt-0.5 truncate">
