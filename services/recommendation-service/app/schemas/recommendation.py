@@ -39,3 +39,22 @@ class OriginalityCheckResponse(BaseModel):
     status_label: str = Field(..., description="Đánh giá: Nguyên bản cao / Đạt chuẩn / Cần lưu ý")
     algorithm_applied: str = Field(default="TF-IDF Cosine Similarity & Chunk Shingling")
 
+
+class CommentModerateRequest(BaseModel):
+    content: str = Field(..., description="Nội dung bình luận cần kiểm duyệt bằng PhoBERT")
+    document_id: Optional[str] = Field(default=None, description="Mã tài liệu")
+    author_id: Optional[str] = Field(default=None, description="Mã người bình luận")
+    document_context: Optional[str] = Field(default=None, description="Tiêu đề, môn học và mô tả của tài liệu để đối chiếu ngữ cảnh")
+
+
+class CommentModerateResponse(BaseModel):
+    content: str
+    label: str = Field(..., description="TOXIC_OFFENSIVE | NORMAL_NEUTRAL | CONSTRUCTIVE")
+    confidence: float = Field(..., ge=0.0, le=1.0, description="Độ tin cậy của mô hình PhoBERT")
+    is_toxic: bool
+    is_constructive: bool
+    action_suggested: str = Field(..., description="REJECT | HIDE_AND_FLAG | HIGHLIGHT_AND_REWARD | APPROVE")
+    reason: str
+    engine: str = Field(default="PhoBERT-FineTuned")
+
+

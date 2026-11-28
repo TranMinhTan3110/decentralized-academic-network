@@ -20,5 +20,8 @@ public class CommentResponse {
     private Integer likeCount;
     private AuthorSummaryDto author;
     private List<CommentResponse> replies;
+    private String moderationLabel;
+    private Double moderationScore;
+    private Boolean isFlagged;
     private OffsetDateTime createdAt;
 }
