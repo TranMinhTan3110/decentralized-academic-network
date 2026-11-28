@@ -27,3 +27,21 @@ def test_get_related_recommendations_api(client):
     data = res.json()
     assert data["success"] is True
     assert "items" in data["data"]
+
+
+def test_get_knowledge_graph_api(client):
+    res = client.get("/api/v1/recommendations/knowledge-graph?min_similarity=0.15&limit=20")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert "edges" in data["data"]
+
+
+def test_get_document_originality_api(client):
+    doc_id = str(uuid.uuid4())
+    res = client.get(f"/api/v1/recommendations/originality/{doc_id}")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert "originality_score" in data["data"]
+
