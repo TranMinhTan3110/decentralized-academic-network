@@ -183,6 +183,26 @@ class AdminUserServiceTest {
     }
 
     @Test
+    @DisplayName("Mở khóa tài khoản không phát thông báo bị khóa")
+    void updateUserStatus_Unban_DoesNotPublishBanNotification() {
+        normalUser.setStatus("BANNED");
+        UpdateUserStatusRequest request = UpdateUserStatusRequest.builder()
+                .status("ACTIVE")
+                .reason("Mở khóa sau khi xem xét")
+                .build();
+
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.of(normalUser));
+        when(userRepository.findByEmail("admin@dedocu.com")).thenReturn(Optional.of(adminUser));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminUserResponse response = adminUserService.updateUserStatus(normalUserId, request, "admin@dedocu.com");
+
+        assertThat(response.getStatus()).isEqualTo("ACTIVE");
+        verify(notificationEventPublisher, never())
+                .publishNotification(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("Cập nhật trạng thái không hợp lệ -> Báo lỗi BadRequest 400")
     void updateUserStatus_InvalidStatus_ThrowsBadRequest() {
         UpdateUserStatusRequest request = UpdateUserStatusRequest.builder()
