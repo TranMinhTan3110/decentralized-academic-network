@@ -5,9 +5,10 @@ interface DocumentGridProps {
   items: DocumentItem[];
   cols?: 2 | 3 | 4;
   className?: string;
+  showBookmark?: boolean;
 }
 
-export function DocumentGrid({ items, cols, className }: DocumentGridProps) {
+export function DocumentGrid({ items, cols, className, showBookmark = true }: DocumentGridProps) {
   const gridColsClass =
     cols === 4
       ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4'
@@ -18,7 +19,7 @@ export function DocumentGrid({ items, cols, className }: DocumentGridProps) {
   return (
     <div className={`grid ${gridColsClass} gap-4 my-4 ${className || ''}`}>
       {items.map((doc) => (
-        <DocumentCard key={doc.id} document={doc} />
+        <DocumentCard key={doc.id} document={doc} showBookmark={showBookmark} />
       ))}
     </div>
   );

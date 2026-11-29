@@ -6,9 +6,10 @@ import { docTypeLabel } from '../../../lib/docTypes';
 
 interface DocumentCardProps {
     document: DocumentItem;
+    showBookmark?: boolean;
 }
 
-export function DocumentCard({ document }: DocumentCardProps) {
+export function DocumentCard({ document, showBookmark = true }: DocumentCardProps) {
   const [saved, setSaved] = useState(false);
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
 
@@ -165,17 +166,19 @@ export function DocumentCard({ document }: DocumentCardProps) {
           </span>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setSaved(!saved)}
-              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
-                saved
-                  ? 'bg-[#EEF2FF] text-[#4F46E5] border-[#C7D2FE]'
-                  : 'bg-white text-[#64748B] border-[#E6E8F0] hover:border-[#C7D2FE] hover:text-[#4F46E5]'
-              }`}
-              aria-label="Lưu bài viết"
-            >
-              <Bookmark size={14} fill={saved ? 'currentColor' : 'none'} />
-            </button>
+            {showBookmark && (
+              <button
+                onClick={() => setSaved(!saved)}
+                className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                  saved
+                    ? 'bg-[#EEF2FF] text-[#4F46E5] border-[#C7D2FE]'
+                    : 'bg-white text-[#64748B] border-[#E6E8F0] hover:border-[#C7D2FE] hover:text-[#4F46E5]'
+                }`}
+                aria-label="Lưu bài viết"
+              >
+                <Bookmark size={14} fill={saved ? 'currentColor' : 'none'} />
+              </button>
+            )}
             <Link
               to={detailUrl}
               className="w-7 h-7 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer"

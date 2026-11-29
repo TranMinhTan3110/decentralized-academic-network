@@ -86,39 +86,11 @@ export function RecentPage() {
                 <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
                   <Bell size={18} className="text-[#E11D48]" /> Thông báo & Tương tác
                 </h2>
-                <p className="text-xs text-[#64748B] mt-1">Có ai đó vừa bình luận hoặc thích tài liệu của bạn</p>
+                <p className="text-xs text-[#64748B] mt-1">Các hoạt động tương tác gần đây của bạn.</p>
               </div>
             </div>
             
             <div className="flex flex-col gap-4">
-              {/* Demo Notifications */}
-              <div className="activity-row flex gap-3 items-start pb-4 border-b border-[#F1F5F9]">
-                <div className="p-2 bg-[#E0F2FE] rounded-full text-[#0284C7] shrink-0 mt-0.5">
-                  <MessageCircle size={16} />
-                </div>
-                <div className="min-w-0">
-                  <strong className="block text-sm font-semibold text-[#0F172A] mb-1">Lan Chi vừa bình luận</strong>
-                  <Link to="/detail/doc-1" className="text-sm font-medium text-[#0284C7] hover:underline line-clamp-1">
-                    Đề cương ôn tập Vĩ mô
-                  </Link>
-                  <p className="text-xs text-[#475569] my-1 italic">"Tài liệu này cứu tôi qua môn, cảm ơn ad!"</p>
-                  <small className="text-[#94A3B8] text-xs">Vừa xong</small>
-                </div>
-              </div>
-
-              <div className="activity-row flex gap-3 items-start pb-4 border-b border-[#F1F5F9]">
-                <div className="p-2 bg-[#FFE4E6] rounded-full text-[#E11D48] shrink-0 mt-0.5">
-                  <Heart size={16} />
-                </div>
-                <div className="min-w-0">
-                  <strong className="block text-sm font-semibold text-[#0F172A] mb-1">Đức Minh và 15 người khác đã thích</strong>
-                  <Link to="/detail/doc-1" className="text-sm font-medium text-[#0284C7] hover:underline line-clamp-1">
-                    Cung, cầu và cân bằng thị trường
-                  </Link>
-                  <small className="text-[#94A3B8] text-xs block mt-1">2 giờ trước</small>
-                </div>
-              </div>
-
               {visibleActions.length ? (
                 visibleActions.map(({ activity, item }) => (
                   <div className="activity-row flex gap-3 items-start pb-4 border-b border-[#F1F5F9]" key={activity.id}>
@@ -151,7 +123,9 @@ export function RecentPage() {
                     </div>
                   </div>
                 ))
-              ) : null}
+              ) : (
+                <p className="text-sm text-[#64748B]">Chưa có tương tác nào.</p>
+              )}
             </div>
 
             {recentActions.length > 3 && (

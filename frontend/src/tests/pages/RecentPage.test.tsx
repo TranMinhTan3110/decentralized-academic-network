@@ -18,16 +18,17 @@ describe('RecentPage Component Unit Tests', () => {
     expect(screen.getByText(/Thông báo & Tương tác/i)).toBeInTheDocument();
   });
 
-  it('renders demo notification items correctly', () => {
+  it('does not render demo notifications when there are no activities', () => {
     render(
       <MemoryRouter initialEntries={['/recent']}>
         <RecentPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByText('Lan Chi vừa bình luận')).toBeInTheDocument();
-    expect(screen.getByText('Đức Minh và 15 người khác đã thích')).toBeInTheDocument();
-    expect(screen.getByText('"Tài liệu này cứu tôi qua môn, cảm ơn ad!"')).toBeInTheDocument();
+    expect(screen.queryByText('Lan Chi vừa bình luận')).not.toBeInTheDocument();
+    expect(screen.queryByText('Đức Minh và 15 người khác đã thích')).not.toBeInTheDocument();
+    expect(screen.queryByText('"Tài liệu này cứu tôi qua môn, cảm ơn ad!"')).not.toBeInTheDocument();
+    expect(screen.getByText('Chưa có tương tác nào.')).toBeInTheDocument();
   });
 
   it('allows expanding and collapsing activities if more than 3 exist', () => {

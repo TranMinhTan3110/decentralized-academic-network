@@ -203,7 +203,7 @@ export function LibraryPage() {
             <span>Đang tải danh sách tài liệu...</span>
           </div>
         ) : items.length ? (
-          <DocumentGrid items={items} />
+          <DocumentGrid items={items} showBookmark={tab !== 'saved'} />
         ) : (
           <EmptyState
             title={
