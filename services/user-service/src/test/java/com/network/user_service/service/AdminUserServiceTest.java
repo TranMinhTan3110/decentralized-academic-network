@@ -6,6 +6,7 @@ import com.network.user_service.dto.response.AdminUserResponse;
 import com.network.user_service.dto.response.AdminUserStatsResponse;
 import com.network.user_service.entity.University;
 import com.network.user_service.entity.User;
+import com.network.user_service.event.NotificationEventPublisher;
 import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.ResourceNotFoundException;
 import com.network.user_service.repository.UserRepository;
@@ -38,6 +39,9 @@ class AdminUserServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private NotificationEventPublisher notificationEventPublisher;
 
     @InjectMocks
     private AdminUserServiceImpl adminUserService;
@@ -146,6 +150,14 @@ class AdminUserServiceTest {
         assertThat(response).isNotNull();
         assertThat(response.getStatus()).isEqualTo("BANNED");
         verify(userRepository, times(1)).save(normalUser);
+        verify(notificationEventPublisher).publishNotification(
+                eq(normalUserId),
+                eq(adminId),
+                isNull(),
+                eq("ACCOUNT_BANNED"),
+                eq("Tài khoản đã bị khóa"),
+                contains("Spam tài liệu sai lệch")
+        );
     }
 
     @Test
