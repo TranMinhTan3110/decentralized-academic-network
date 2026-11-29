@@ -60,12 +60,21 @@ public interface DocumentService {
         throw new UnsupportedOperationException("Preview attachment not supported");
     }
 
+    default com.network.document_service.dto.response.SpreadsheetPreviewResponse previewSpreadsheet(
+            UUID documentId, int attachmentIndex, UUID currentUserId) {
+        throw new UnsupportedOperationException("Spreadsheet preview not supported");
+    }
+
     /**
      * Sinh lại thumbnail cho các tài liệu cũ chưa có (idempotent, giới hạn theo lượt).
      *
      * @return {found, updated, failed}
      */
     java.util.Map<String, Integer> backfillThumbnails(int limit);
+
+    default java.util.Map<String, Integer> backfillThumbnails(int limit, boolean forceOffice) {
+        return backfillThumbnails(limit);
+    }
 
     PageResponse<AdminDocumentResponse> getAdminDocuments(String search, String status, Pageable pageable);
 

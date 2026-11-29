@@ -7,7 +7,6 @@ import com.network.document_service.dto.response.AdminDocumentStatsResponse;
 import com.network.document_service.dto.response.AdminReportResponse;
 import com.network.document_service.dto.response.ApiResponse;
 import com.network.document_service.dto.response.PageResponse;
-import com.network.document_service.entity.DocumentReport;
 import com.network.document_service.exception.ForbiddenException;
 import com.network.document_service.exception.UnauthorizedException;
 import com.network.document_service.service.DocumentService;
@@ -18,7 +17,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,9 +45,12 @@ public class AdminModerationController {
     }
 
     @GetMapping("/reports")
-    public ResponseEntity<ApiResponse<List<AdminReportResponse>>> getAdminReports() {
+    public ResponseEntity<ApiResponse<PageResponse<AdminReportResponse>>> getAdminReports(
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "10") int size) {
         requireAdmin();
-        List<AdminReportResponse> reports = socialInteractionService.getAdminReports();
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100));
+        PageResponse<AdminReportResponse> reports = socialInteractionService.getAdminReports(pageable);
         return ResponseEntity.ok(ApiResponse.success(reports));
     }
 
@@ -74,9 +75,10 @@ public class AdminModerationController {
 
     @PostMapping("/documents/backfill-thumbnails")
     public ResponseEntity<ApiResponse<Map<String, Integer>>> backfillThumbnails(
-            @RequestParam(name = "limit", defaultValue = "20") int limit) {
+            @RequestParam(name = "limit", defaultValue = "20") int limit,
+            @RequestParam(name = "forceOffice", defaultValue = "false") boolean forceOffice) {
         requireAdmin();
-        Map<String, Integer> summary = documentService.backfillThumbnails(Math.min(limit, 100));
+        Map<String, Integer> summary = documentService.backfillThumbnails(Math.min(limit, 100), forceOffice);
         return ResponseEntity.ok(ApiResponse.success("Đã quét và sinh lại thumbnail", summary));
     }
 

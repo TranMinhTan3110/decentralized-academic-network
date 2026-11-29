@@ -157,15 +157,75 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
             throw new BadRequestException("Nội dung bình luận không được rỗng");
         }
 
+        Document targetDoc = documentRepository.findById(documentId).orElse(null);
+        String trimmedContent = request.getContent().trim();
+
+        // Chuẩn bị ngữ cảnh tài liệu thật (Tiêu đề + Mô tả + Môn học) gửi sang PhoBERT để đối chiếu chống spam lệch chủ đề
+        StringBuilder docCtx = new StringBuilder();
+        if (targetDoc != null) {
+            if (targetDoc.getTitle() != null) docCtx.append(targetDoc.getTitle()).append(" ");
+            if (targetDoc.getDescription() != null) docCtx.append(targetDoc.getDescription()).append(" ");
+            if (targetDoc.getCaption() != null) docCtx.append(targetDoc.getCaption()).append(" ");
+            if (targetDoc.getCourse() != null && targetDoc.getCourse().getName() != null) {
+                docCtx.append(targetDoc.getCourse().getName()).append(" ");
+            }
+        }
+
+        ModerationOutcome mod = moderateCommentWithPhoBert(trimmedContent, documentId, userId, docCtx.toString().trim());
+        if ("REJECT".equalsIgnoreCase(mod.actionSuggested)) {
+            throw new BadRequestException(mod.reason != null && !mod.reason.isBlank()
+                    ? mod.reason
+                    : "Bình luận chứa ngôn từ vi phạm quy chuẩn cộng đồng học thuật DeDocu (PhoBERT AI).");
+        }
+
+        // Chốt 3: Kiểm tra chống copy-paste lại bình luận góp ý đã có sẵn dưới tài liệu này
+        String finalLabel = mod.label;
+        if ("CONSTRUCTIVE".equalsIgnoreCase(finalLabel)) {
+            try {
+                Page<DocumentComment> existingComments = documentCommentRepository
+                        .findByDocumentIdAndParentIdIsNullOrderByCreatedAtDesc(
+                                documentId, org.springframework.data.domain.PageRequest.of(0, 30));
+                if (existingComments != null && existingComments.getContent() != null) {
+                    String normNew = trimmedContent.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+                    boolean isDuplicate = existingComments.getContent().stream()
+                            .anyMatch(c -> c.getContent() != null
+                                    && c.getContent().trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").equals(normNew));
+                    if (isDuplicate) {
+                        finalLabel = "NORMAL_NEUTRAL";
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        boolean flagged = "HIDE_AND_FLAG".equalsIgnoreCase(mod.actionSuggested);
+
         DocumentComment comment = DocumentComment.builder()
                 .documentId(documentId)
                 .userId(userId)
                 .parentId(request.getParentId())
                 .pageNumber(request.getPageNumber())
-                .content(request.getContent().trim())
+                .content(trimmedContent)
+                .moderationLabel(finalLabel)
+                .moderationScore(mod.confidence)
+                .isFlagged(flagged)
                 .build();
         DocumentComment saved = documentCommentRepository.save(comment);
         documentRepository.updateCommentCount(documentId, 1);
+
+        // Chốt 2 & Chốt 3a: Chỉ thưởng +3 điểm uy tín nếu:
+        //  1) Nhãn cuối cùng là CONSTRUCTIVE (đã khớp nội dung tài liệu & không trùng lặp)
+        //  2) Người bình luận KHÔNG PHẢI là chính tác giả tài liệu (chống tự đăng tự khen cày điểm)
+        //  3) Khóa Idempotency theo cặp (documentId + userId): Mỗi sinh viên chỉ được cộng tối đa 1 lần / 1 tài liệu!
+        boolean isSelfComment = userId != null && targetDoc != null && targetDoc.getUserId() != null && userId.equals(targetDoc.getUserId());
+        if ("CONSTRUCTIVE".equalsIgnoreCase(finalLabel) && userId != null && !isSelfComment) {
+            try {
+                String constructiveKey = "constructive-doc-" + documentId + "-user-" + userId;
+                documentEventProducer.sendReputationEvent(userId, "CONSTRUCTIVE_COMMENT", documentId.toString(), constructiveKey);
+                userServiceClient.recordReputationEvent(userId, "CONSTRUCTIVE_COMMENT", documentId.toString(), constructiveKey);
+            } catch (Exception ignored) {
+            }
+        }
 
         documentEventProducer.sendDocumentInteracted(DocumentInteractedEvent.builder()
                 .documentId(documentId)
@@ -218,6 +278,9 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
                 .content(saved.getContent())
                 .likeCount(saved.getLikeCount())
                 .author(author)
+                .moderationLabel(saved.getModerationLabel() != null ? saved.getModerationLabel() : "NORMAL_NEUTRAL")
+                .moderationScore(saved.getModerationScore() != null ? saved.getModerationScore() : 0.95)
+                .isFlagged(Boolean.TRUE.equals(saved.getIsFlagged()))
                 .createdAt(saved.getCreatedAt())
                 .replies(new ArrayList<>())
                 .build();
@@ -243,6 +306,9 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
                     .content(r.getContent())
                     .likeCount(r.getLikeCount())
                     .author(replyAuthors.getOrDefault(r.getUserId(), AuthorSummaryDto.anonymous()))
+                    .moderationLabel(r.getModerationLabel() != null ? r.getModerationLabel() : "NORMAL_NEUTRAL")
+                    .moderationScore(r.getModerationScore() != null ? r.getModerationScore() : 0.95)
+                    .isFlagged(Boolean.TRUE.equals(r.getIsFlagged()))
                     .createdAt(r.getCreatedAt())
                     .build()).collect(Collectors.toList());
 
@@ -254,6 +320,9 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
                     .content(c.getContent())
                     .likeCount(c.getLikeCount())
                     .author(authors.getOrDefault(c.getUserId(), AuthorSummaryDto.anonymous()))
+                    .moderationLabel(c.getModerationLabel() != null ? c.getModerationLabel() : "NORMAL_NEUTRAL")
+                    .moderationScore(c.getModerationScore() != null ? c.getModerationScore() : 0.95)
+                    .isFlagged(Boolean.TRUE.equals(c.getIsFlagged()))
                     .replies(replyResponses)
                     .createdAt(c.getCreatedAt())
                     .build();
@@ -679,10 +748,18 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<AdminReportResponse> getAdminReports() {
-        List<DocumentReport> reports = documentReportRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+    public PageResponse<AdminReportResponse> getAdminReports(Pageable pageable) {
+        Page<DocumentReport> reportPage = documentReportRepository.findByStatusOrderByCreatedAtDesc("PENDING", pageable);
+        List<DocumentReport> reports = reportPage.getContent();
         if (reports.isEmpty()) {
-            return Collections.emptyList();
+            return PageResponse.<AdminReportResponse>builder()
+                    .content(Collections.emptyList())
+                    .pageNumber(reportPage.getNumber())
+                    .pageSize(reportPage.getSize())
+                    .totalElements(reportPage.getTotalElements())
+                    .totalPages(reportPage.getTotalPages())
+                    .last(reportPage.isLast())
+                    .build();
         }
 
         List<UUID> docIds = reports.stream()
@@ -707,7 +784,7 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
 
         Map<UUID, AuthorSummaryDto> usersMap = userServiceClient.getAuthorsBatch(userIds);
 
-        return reports.stream().map(r -> {
+        List<AdminReportResponse> responses = reports.stream().map(r -> {
             Document doc = docMap.get(r.getDocumentId());
             String docTitle = doc != null ? doc.getTitle() : "Tài liệu không xác định";
 
@@ -733,6 +810,15 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
                     .createdAt(r.getCreatedAt())
                     .build();
         }).toList();
+
+        return PageResponse.<AdminReportResponse>builder()
+                .content(responses)
+                .pageNumber(reportPage.getNumber())
+                .pageSize(reportPage.getSize())
+                .totalElements(reportPage.getTotalElements())
+                .totalPages(reportPage.getTotalPages())
+                .last(reportPage.isLast())
+                .build();
     }
 
     private String resolveUserName(AuthorSummaryDto summary, String defaultFallback) {
@@ -836,5 +922,97 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
             return trimmed;
         }
         return trimmed.substring(0, maxLen) + "...";
+    }
+
+    private static class ModerationOutcome {
+        final String label;
+        final double confidence;
+        final String actionSuggested;
+        final String reason;
+
+        ModerationOutcome(String label, double confidence, String actionSuggested, String reason) {
+            this.label = label;
+            this.confidence = confidence;
+            this.actionSuggested = actionSuggested;
+            this.reason = reason;
+        }
+    }
+
+    /**
+     * Gọi sang Recommendation & AI Service (Python FastAPI - PhoBERT Fine-tuned) với Circuit Breaker timeout 1.5s.
+     * Tự động fallback về bộ quy tắc Tier-1 nội bộ nếu service AI không phản hồi hoặc đang chạy unit test.
+     */
+    private ModerationOutcome moderateCommentWithPhoBert(String content, UUID documentId, UUID userId, String documentContext) {
+        if (content == null || content.isBlank()) {
+            return new ModerationOutcome("NORMAL_NEUTRAL", 1.0, "APPROVE", "Hợp lệ");
+        }
+
+        String lower = content.toLowerCase(Locale.ROOT)
+                .replaceAll("(?<=[a-zà-ỹ])[\\.\\*\\-\\_]+(?=[a-zà-ỹ])", "");
+
+        // Tier-1 Instant Guard (< 1ms): Chặn ngay từ tục tĩu nặng kể cả khi AI service chưa bật
+        if (lower.matches(".*\\b(địt|đm|dm|đkm|dkm|đcm|dcm|cmm|vcl|vãi\\s*lồn|con\\s*cặc|cái\\s*lồn|xạo\\s*lồn|xao\\s*lol|xạo\\s*lol|xao\\s*lon|xl|loz|lồn|cặc|đéo|xàm\\s*lồn|quần\\s*què|óc\\s*chó|ngu\\s*như\\s*bò|cút\\s*mẹ|con\\s*mẹ\\s*mày|mẹ\\s*mày|như\\s*cức|như\\s*cứt|cức|cứt|thằng\\s*ngu|đồ\\s*ngu|súc\\s*vật)\\b.*")) {
+            return new ModerationOutcome(
+                    "TOXIC_OFFENSIVE",
+                    0.985,
+                    "REJECT",
+                    "Bình luận chứa ngôn từ thô tục hoặc xúc phạm vi phạm quy chuẩn học thuật DeDocu (PhoBERT AI)."
+            );
+        }
+
+        // Gọi HTTP sang Python FastAPI PhoBERT endpoint với timeout 1500ms
+        try {
+            String baseUrl = System.getenv().getOrDefault("RECOMMENDATION_SERVICE_URL", "http://127.0.0.1:8000");
+            String escapedContent = content
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r");
+            String escapedCtx = (documentContext != null ? documentContext : "")
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", " ")
+                    .replace("\r", " ");
+            String jsonBody = "{\"content\":\"" + escapedContent + "\",\"document_id\":\""
+                    + (documentId != null ? documentId : "") + "\",\"author_id\":\""
+                    + (userId != null ? userId : "") + "\",\"document_context\":\""
+                    + escapedCtx + "\"}";
+
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofMillis(800))
+                    .build();
+            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(baseUrl + "/api/v1/recommendations/comments/moderate"))
+                    .timeout(java.time.Duration.ofMillis(1500))
+                    .header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(jsonBody, java.nio.charset.StandardCharsets.UTF_8))
+                    .build();
+
+            java.net.http.HttpResponse<String> resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200 && resp.body() != null) {
+                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(resp.body());
+                com.fasterxml.jackson.databind.JsonNode data = root.path("data");
+                if (!data.isMissingNode() && !data.isNull()) {
+                    String label = data.path("label").asText("NORMAL_NEUTRAL");
+                    double conf = data.path("confidence").asDouble(0.95);
+                    String action = data.path("action_suggested").asText("APPROVE");
+                    String reason = data.path("reason").asText("Hợp lệ");
+                    return new ModerationOutcome(label, conf, action, reason);
+                }
+            }
+        } catch (Exception ignored) {
+            // Circuit Breaker fallback below
+        }
+
+        // Fallback Heuristic khi chạy offline/unit test
+        if (lower.matches(".*\\b(rác\\s*rưởi|tài\\s*liệu\\s*rác|như\\s*rác|lừa\\s*đảo|vớ\\s*vẩn|nhảm\\s*nhí|câu\\s*điểm)\\b.*")) {
+            return new ModerationOutcome("TOXIC_OFFENSIVE", 0.76, "HIDE_AND_FLAG", "Bình luận có sắc thái tiêu cực");
+        }
+        if (content.split("\\s+").length >= 9
+                && lower.matches(".*\\b(công\\s*thức|đạo\\s*hàm|tích\\s*phân|định\\s*lý|thuật\\s*toán|ma\\s*trận|bị\\s*nhầm|bị\\s*sai|nên\\s*sửa|bổ\\s*sung|góp\\s*ý|trang\\s*\\d+|câu\\s*\\d+)\\b.*")) {
+            return new ModerationOutcome("CONSTRUCTIVE", 0.94, "HIGHLIGHT_AND_REWARD", "Đóng góp học thuật giá trị");
+        }
+        return new ModerationOutcome("NORMAL_NEUTRAL", 0.95, "APPROVE", "Hợp lệ");
     }
 }

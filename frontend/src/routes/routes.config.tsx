@@ -41,6 +41,7 @@ import {
   AdminDocumentsPage,
   AdminSettingsPage,
   RagChatPage,
+  KnowledgeGraphPage,
 } from '../pages';
 
 export interface RouteConfig {
@@ -56,7 +57,7 @@ export interface RouteConfig {
 export const routesConfig: RouteConfig[] = [
   {
     path: '/',
-    label: 'Home',
+    label: 'Trang chủ',
     icon: Compass,
     element: <HomePage />,
     public: true,
@@ -67,6 +68,14 @@ export const routesConfig: RouteConfig[] = [
     label: 'Khám phá',
     icon: List,
     element: <ExplorePage />,
+    public: true,
+    inNav: true,
+  },
+  {
+    path: '/knowledge-graph',
+    label: 'Bản đồ tri thức',
+    icon: Network,
+    element: <KnowledgeGraphPage />,
     public: true,
     inNav: true,
   },
@@ -128,7 +137,7 @@ export const routesConfig: RouteConfig[] = [
   },
   {
     path: '/recent',
-    label: 'Recent',
+    label: 'Gần đây',
     icon: Clock3,
     element: <RecentPage />,
     public: false,
@@ -136,7 +145,7 @@ export const routesConfig: RouteConfig[] = [
   },
   {
     path: '/library',
-    label: 'Library',
+    label: 'Thư viện',
     icon: Bookmark,
     element: <LibraryPage />,
     public: false,
@@ -192,7 +201,7 @@ export const routesConfig: RouteConfig[] = [
   },
   {
     path: '/quiz',
-    label: 'Luyện tập Quiz',
+    label: 'Luyện tập trắc nghiệm',
     icon: FileQuestion,
     element: <QuizPage />,
     public: true,
