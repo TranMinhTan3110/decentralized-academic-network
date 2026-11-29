@@ -40,7 +40,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, UUID universityId) {
+    public Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, String university, UUID universityId) {
         int sanitizedSize = Math.min(Math.max(size, 1), 100);
         int sanitizedPage = Math.max(page, 0);
         Pageable pageable = PageRequest.of(sanitizedPage, sanitizedSize, Sort.by(Sort.Direction.DESC, "createdAt"));
@@ -66,6 +66,14 @@ public class AdminUserServiceImpl implements AdminUserService {
 
             if (universityId != null) {
                 predicates.add(cb.equal(root.get("university").get("id"), universityId));
+            }
+            if (university != null && !university.isBlank()) {
+                String universityCode = university.trim().toUpperCase();
+                String universityName = "%" + university.trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.equal(cb.upper(root.get("university").get("code")), universityCode),
+                        cb.like(cb.lower(root.get("university").get("name")), universityName)
+                ));
             }
 
             if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class) {

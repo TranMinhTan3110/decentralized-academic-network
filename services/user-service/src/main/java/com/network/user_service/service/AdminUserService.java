@@ -10,7 +10,7 @@ import java.util.UUID;
 
 public interface AdminUserService {
 
-    Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, UUID universityId);
+    Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, String university, UUID universityId);
 
     AdminUserResponse getUserById(UUID id);
 

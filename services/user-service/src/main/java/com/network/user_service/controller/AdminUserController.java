@@ -33,8 +33,9 @@ public class AdminUserController {
             @RequestParam(value = "search", required = false) String search,
             @RequestParam(value = "role", required = false) String role,
             @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "university", required = false) String university,
             @RequestParam(value = "universityId", required = false) UUID universityId) {
-        Page<AdminUserResponse> users = adminUserService.getUsers(page, size, search, role, status, universityId);
+        Page<AdminUserResponse> users = adminUserService.getUsers(page, size, search, role, status, university, universityId);
         return ResponseEntity.ok(ApiResponse.success(users, "Lấy danh sách người dùng thành công"));
     }
 

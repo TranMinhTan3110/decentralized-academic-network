@@ -47,6 +47,7 @@ export interface AdminUserFilterParams {
   search?: string;
   role?: string;
   status?: string;
+  university?: string;
   universityId?: string;
 }
 
@@ -243,6 +244,7 @@ class AdminUserService {
     if (params.search && params.search.trim()) query.set('search', params.search.trim());
     if (params.role && params.role !== 'ALL') query.set('role', params.role);
     if (params.status && params.status !== 'ALL') query.set('status', params.status);
+    if (params.university && params.university !== 'ALL') query.set('university', params.university);
     if (params.universityId) query.set('universityId', params.universityId);
 
     const qs = query.toString();
@@ -295,6 +297,9 @@ class AdminUserService {
       }
       if (params.status && params.status !== 'ALL') {
         filtered = filtered.filter((u) => u.status === params.status);
+      }
+      if (params.university && params.university !== 'ALL') {
+        filtered = filtered.filter((u) => u.school === params.university);
       }
 
       const mockDtos: AdminUserDto[] = filtered.map((u) => ({
