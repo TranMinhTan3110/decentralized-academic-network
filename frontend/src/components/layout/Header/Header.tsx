@@ -42,6 +42,7 @@ export interface HeaderProps {
     userSuggestions?: HeaderSearchUserSuggestion[];
     onUserSelect?: (user: HeaderSearchUserSuggestion) => void;
     onViewAllResults?: (keyword: string) => void;
+    onAccountBanned?: () => void;
 }
 
 export function Header({
@@ -63,6 +64,7 @@ export function Header({
     userSuggestions = [],
     onUserSelect,
     onViewAllResults,
+    onAccountBanned,
 }: HeaderProps) {
     const [searchFocused, setSearchFocused] = useState(false);
     const trimmedQuery = query.trim();
@@ -252,7 +254,7 @@ export function Header({
             <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
                 {/* Bell stays reachable on every width; the upload shortcut yields space on very narrow screens. */}
                 <div className="inline-flex items-center justify-center">
-                    <NotificationPopover isAuthenticated={isAuthenticated} />
+                    <NotificationPopover isAuthenticated={isAuthenticated} onAccountBanned={onAccountBanned} />
                 </div>
                 <Link
                     to="/upload"
