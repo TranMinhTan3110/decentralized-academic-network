@@ -726,4 +726,67 @@ class SocialInteractionServiceTest {
         verify(commentRepo).delete(root);
         verify(documentRepo).updateCommentCount(docId, -3);
     }
+
+    @Test
+    void addComment_constructiveAndMildToxicFallbackAndDuplicatePrevention() {
+        UUID docId = UUID.randomUUID();
+        UUID docAuthorId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+
+        Course course = Course.builder().id(UUID.randomUUID()).name("Giải tích 1").build();
+        Document doc = Document.builder()
+                .id(docId)
+                .userId(docAuthorId)
+                .title("Đề cương Giải tích")
+                .description("Đạo hàm và tích phân")
+                .caption("Ôn thi cuối kỳ")
+                .course(course)
+                .build();
+
+        when(documentRepo.existsById(docId)).thenReturn(true);
+        when(documentRepo.findById(docId)).thenReturn(Optional.of(doc));
+        when(commentRepo.save(any(DocumentComment.class))).thenAnswer(i -> {
+            DocumentComment c = i.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        // 1. Mild toxic comment -> HIDE_AND_FLAG (isFlagged = true)
+        CreateCommentRequest mildReq = CreateCommentRequest.builder()
+                .content("Tài liệu rác rưởi vớ vẩn quá")
+                .build();
+        var mildRes = service.addComment(docId, studentId, mildReq);
+        assertNotNull(mildRes);
+        assertEquals("TOXIC_OFFENSIVE", mildRes.getModerationLabel());
+        assertTrue(mildRes.getIsFlagged());
+
+        // 2. Constructive academic comment -> CONSTRUCTIVE + reputation reward (+3 points)
+        String constructiveText = "Ở câu 3 trang 2 bài giải bị nhầm công thức đạo hàm, tác giả nên sửa lại thành 2x mới đúng nhé.";
+        when(commentRepo.findByDocumentIdAndParentIdIsNullOrderByCreatedAtDesc(eq(docId), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        CreateCommentRequest constReq = CreateCommentRequest.builder()
+                .content(constructiveText)
+                .build();
+        var constRes = service.addComment(docId, studentId, constReq);
+        assertNotNull(constRes);
+        assertEquals("CONSTRUCTIVE", constRes.getModerationLabel());
+        assertFalse(constRes.getIsFlagged());
+        verify(userServiceClient).recordReputationEvent(
+                eq(studentId), eq("CONSTRUCTIVE_COMMENT"), eq(docId.toString()), anyString()
+        );
+
+        // 3. Duplicate constructive comment on same document -> downgraded to NORMAL_NEUTRAL (anti-farming)
+        DocumentComment existingDup = DocumentComment.builder()
+                .id(UUID.randomUUID())
+                .documentId(docId)
+                .content(constructiveText)
+                .build();
+        when(commentRepo.findByDocumentIdAndParentIdIsNullOrderByCreatedAtDesc(eq(docId), any()))
+                .thenReturn(new PageImpl<>(List.of(existingDup)));
+
+        var dupRes = service.addComment(docId, UUID.randomUUID(), constReq);
+        assertNotNull(dupRes);
+        assertEquals("NORMAL_NEUTRAL", dupRes.getModerationLabel());
+    }
 }
