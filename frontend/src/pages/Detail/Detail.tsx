@@ -12,6 +12,7 @@ import { useLibrary } from '../../lib/store';
 import { useSocial } from '../../lib/socialStore';
 import { useAuth } from '../../lib/authStore';
 import { DocumentList, EmptyState, SaveButton, DocxViewer, ExcelViewer, PptxViewer } from '../../components';
+import { IpfsProofCertificate } from '../../components/ui/IpfsProofCertificate';
 import { documentService } from '../../services/documentService';
 import {
   UnlockDocumentModal,
@@ -218,6 +219,9 @@ export interface CommentItem {
   avatarBg: string;
   avatarUrl?: string;
   likeCount?: number;
+  moderationLabel?: string;
+  moderationScore?: number;
+  isFlagged?: boolean;
   replies?: CommentItem[];
 }
 
@@ -231,10 +235,48 @@ function mapRawCommentItem(c: any, isReply = false): CommentItem {
     avatarBg: isReply ? '#6366F1' : '#0284C7',
     avatarUrl: c.author?.avatarUrl || c.author?.avatar || undefined,
     likeCount: c.likeCount ?? 0,
+    moderationLabel: c.moderationLabel || 'NORMAL_NEUTRAL',
+    moderationScore: typeof c.moderationScore === 'number' ? c.moderationScore : undefined,
+    isFlagged: Boolean(c.isFlagged),
     replies: Array.isArray(c.replies)
       ? c.replies.map((r: any) => mapRawCommentItem(r, true))
       : [],
   };
+}
+
+/**
+ * Hiển thị nội dung bình luận có hỗ trợ thẻ tag @Tên_Người_Dùng kiểu Facebook
+ * Hỗ trợ cú pháp [@Tên Người Dùng] nội dung hoặc @ten_user nội dung
+ */
+function renderCommentWithMention(rawText: string) {
+  if (!rawText) return null;
+  const bracketMatch = rawText.match(/^\[@([^\]]+)\]\s*([\s\S]*)$/);
+  if (bracketMatch) {
+    const mentionedName = bracketMatch[1];
+    const restText = bracketMatch[2];
+    return (
+      <>
+        <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded-md bg-sky-100 text-[#0284C7] border border-sky-200/80 font-bold text-[11px] leading-none align-baseline">
+          @{mentionedName}
+        </span>
+        <span>{restText}</span>
+      </>
+    );
+  }
+  const atMatch = rawText.match(/^@([a-zA-ZÀ-ỹ0-9_.\-]{2,25})\s+([\s\S]*)$/);
+  if (atMatch) {
+    const mentionedName = atMatch[1];
+    const restText = atMatch[2];
+    return (
+      <>
+        <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded-md bg-sky-100 text-[#0284C7] border border-sky-200/80 font-bold text-[11px] leading-none align-baseline">
+          @{mentionedName}
+        </span>
+        <span>{restText}</span>
+      </>
+    );
+  }
+  return <span>{rawText}</span>;
 }
 
 export function Detail() {
@@ -306,6 +348,8 @@ export function Detail() {
       fileExtension: docDetail.fileExtension || 'pdf',
       fileUrl: docDetail.fileUrl,
       attachments: docDetail.attachments || [],
+      isPinnedLocal: docDetail.isPinnedLocal,
+      isPinnedRemote: docDetail.isPinnedRemote,
     };
   }, [docDetail]);
 
@@ -357,9 +401,14 @@ export function Detail() {
   const [following, setFollowing] = useState(false);
   const [commentInput, setCommentInput] = useState('');
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyTargetName, setReplyTargetName] = useState<string | null>(null);
+  const [isSubReplyTarget, setIsSubReplyTarget] = useState<boolean>(false);
   const [replyInput, setReplyInput] = useState('');
   const [isSubmittingReply, setIsSubmittingReply] = useState(false);
   const [likedCommentIds, setLikedCommentIds] = useState<Record<string, boolean>>({});
+  const [revealedCommentIds, setRevealedCommentIds] = useState<Record<string, boolean>>({});
+  const [collapsedThreadIds, setCollapsedThreadIds] = useState<Record<string, boolean>>({});
+  const [commentFilter, setCommentFilter] = useState<'ALL' | 'CONSTRUCTIVE'>('ALL');
 
   // 5-Star Rating states
   const [ratingAvg, setRatingAvg] = useState<number>(0);
@@ -721,11 +770,25 @@ export function Detail() {
         avatarBg: '#0284C7',
         avatarUrl: added?.author?.avatarUrl || currentUser?.avatar,
         likeCount: 0,
+        moderationLabel: added?.moderationLabel || 'NORMAL_NEUTRAL',
+        moderationScore: added?.moderationScore,
+        isFlagged: Boolean(added?.isFlagged),
         replies: [],
       };
       setComments((prev) => [newEntry, ...prev]);
       recordActivity({ documentId: item.id, type: 'comment' });
-    } catch {
+      if (added?.moderationLabel === 'CONSTRUCTIVE') {
+        toast.success('✨ PhoBERT AI ghi nhận đóng góp học thuật giá trị! (+3 điểm uy tín)');
+      } else if (added?.isFlagged) {
+        toast.warning('⚠️ Bình luận có sắc thái gay gắt nên đã được đặt ở chế độ làm mờ cảnh báo.');
+      }
+    } catch (err: any) {
+      const msg = err?.message || '';
+      if (err?.status === 400 || /vi phạm|ngôn từ|PhoBERT|thô tục|xúc phạm|quy chuẩn/i.test(msg)) {
+        setCommentInput(text);
+        toast.error(msg || 'Bình luận vi phạm quy chuẩn ngôn từ học thuật (PhoBERT AI).');
+        return;
+      }
       const newEntry: CommentItem = {
         id: Date.now().toString(),
         authorId: currentUser?.id,
@@ -744,7 +807,15 @@ export function Detail() {
   const handleAddReply = async (e: React.FormEvent, parentId: string) => {
     e.preventDefault();
     if (!replyInput.trim() || !item || isSubmittingReply) return;
-    const text = replyInput.trim();
+    const rawTrimmed = replyInput.trim();
+    // Nếu đang bấm Trả lời vào 1 người cụ thể trong nhánh con (kiểu Facebook), tự động gắn tag [@Tên]
+    const shouldPrefixMention =
+      replyTargetName &&
+      isSubReplyTarget &&
+      !rawTrimmed.startsWith(`[@${replyTargetName}]`) &&
+      !rawTrimmed.toLowerCase().startsWith(`@${replyTargetName.toLowerCase()}`);
+    const text = shouldPrefixMention ? `[@${replyTargetName}] ${rawTrimmed}` : rawTrimmed;
+
     setIsSubmittingReply(true);
     try {
       const added = await documentService.addComment(item.id, text, undefined, parentId);
@@ -757,6 +828,9 @@ export function Detail() {
         avatarBg: '#6366F1',
         avatarUrl: added?.author?.avatarUrl || currentUser?.avatar,
         likeCount: 0,
+        moderationLabel: added?.moderationLabel || 'NORMAL_NEUTRAL',
+        moderationScore: added?.moderationScore,
+        isFlagged: Boolean(added?.isFlagged),
       };
       setComments((prev) =>
         prev.map((c) =>
@@ -765,7 +839,14 @@ export function Detail() {
       );
       setReplyInput('');
       setReplyingToId(null);
+      setReplyTargetName(null);
+      setIsSubReplyTarget(false);
       recordActivity({ documentId: item.id, type: 'comment' });
+      if (added?.moderationLabel === 'CONSTRUCTIVE') {
+        toast.success('✨ PhoBERT AI ghi nhận phản hồi đóng góp học thuật! (+3 điểm uy tín)');
+      } else if (added?.isFlagged) {
+        toast.warning('⚠️ Phản hồi có sắc thái gay gắt nên đã được đặt ở chế độ làm mờ cảnh báo.');
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Không thể gửi phản hồi.');
     } finally {
@@ -1589,6 +1670,18 @@ export function Detail() {
             </div>
           </dl>
 
+          {/* CHỨNG THỰC BẢN QUYỀN IPFS & ĐỘ NGUYÊN BẢN AI */}
+          <IpfsProofCertificate
+            documentId={id || ''}
+            ipfsCid={item.ipfsCid}
+            previewIpfsCid={item.previewIpfsCid}
+            createdAt={item.updated}
+            authorName={item.author?.name}
+            isPinnedLocal={item.isPinnedLocal}
+            isPinnedRemote={item.isPinnedRemote}
+            gatewayUrl={ipfsGateway}
+          />
+
           {item.attachments && item.attachments.length > 0 && (
             <div className="bg-[#F8FAFC] p-3.5 rounded-2xl border border-[#E2E8F0] flex flex-col gap-2.5" data-testid="bundle-attachments-box">
               <div className="flex items-center justify-between">
@@ -1715,177 +1808,438 @@ export function Detail() {
             )}
           </div>
 
-          {/* COMMENTS SECTION */}
-          <div ref={commentsRef} className="mt-2 bg-[#F8FAFC] p-4 rounded-2xl border border-[#E2E8F0] flex flex-col gap-3">
-            <h3 className="text-[#0F172A] font-bold text-sm flex items-center gap-2">
-              <MessageCircle size={16} /> Bình luận ({totalCommentsCount})
-            </h3>
+          {/* COMMENTS SECTION — MODERN FACEBOOK / EDTECH THREADS + PHOBERT AI */}
+          <div
+            ref={commentsRef}
+            className="mt-2 bg-gradient-to-b from-[#F8FAFC] to-[#F1F5F9]/80 p-4 rounded-2xl border border-[#E2E8F0] shadow-xs flex flex-col gap-3.5"
+          >
+            {/* Header & AI Shield Badge */}
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[#0F172A] font-extrabold text-sm flex items-center gap-2 tracking-tight">
+                <span className="w-7 h-7 rounded-lg bg-sky-100 text-[#0284C7] flex items-center justify-center">
+                  <MessageCircle size={15} />
+                </span>
+                <span>Bình luận ({totalCommentsCount})</span>
+              </h3>
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-indigo-600 to-sky-600 text-white text-[10px] font-extrabold shadow-xs"
+                title="Kiểm duyệt ngôn từ & vinh danh đóng góp học thuật tự động bằng mô hình PhoBERT"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                <ShieldCheck size={11} />
+                PhoBERT AI
+              </span>
+            </div>
 
-            <div className="flex flex-col gap-3 max-h-[320px] overflow-y-auto pr-1">
-              {comments.map((c) => {
-                // Chỉ chủ sở hữu comment (khớp authorId) được xóa — backend vẫn chốt quyền lần nữa
-                const canDelete = Boolean(
-                  currentUser?.id && c.authorId && c.authorId === currentUser.id
-                );
-                const isReplying = replyingToId === c.id;
-                const isLikedComment = Boolean(likedCommentIds[c.id]);
-                return (
-                  <div key={c.id} className="flex flex-col gap-1.5">
-                    <div className="flex gap-2.5 items-start justify-between group">
-                      <div className="flex gap-2.5 items-start min-w-0 flex-1">
+            {/* Filter Tabs: All vs Constructive */}
+            {comments.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-white/80 p-1 rounded-xl border border-slate-200/80 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setCommentFilter('ALL')}
+                  className={`flex-1 py-1 px-2 rounded-lg font-bold transition-all cursor-pointer ${
+                    commentFilter === 'ALL'
+                      ? 'bg-[#0F172A] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Tất cả ({totalCommentsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommentFilter('CONSTRUCTIVE')}
+                  className={`flex-1 py-1 px-2 rounded-lg font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    commentFilter === 'CONSTRUCTIVE'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-emerald-700 hover:bg-emerald-50'
+                  }`}
+                >
+                  <span>✨ Góp ý học thuật</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                    {
+                      comments.filter(
+                        (itemC) =>
+                          itemC.moderationLabel === 'CONSTRUCTIVE' ||
+                          itemC.replies?.some((r) => r.moderationLabel === 'CONSTRUCTIVE')
+                      ).length
+                    }
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Comment Stream */}
+            <div className="flex flex-col gap-3 max-h-[420px] overflow-y-auto pr-1">
+              {comments
+                .filter((c) =>
+                  commentFilter === 'ALL'
+                    ? true
+                    : c.moderationLabel === 'CONSTRUCTIVE' ||
+                      c.replies?.some((r) => r.moderationLabel === 'CONSTRUCTIVE')
+                )
+                .map((c) => {
+                  const canDelete = Boolean(
+                    currentUser?.id && c.authorId && c.authorId === currentUser.id
+                  );
+                  const isReplying = replyingToId === c.id;
+                  const isLikedComment = Boolean(likedCommentIds[c.id]);
+                  const isConstructive = c.moderationLabel === 'CONSTRUCTIVE';
+                  const isFlagged = Boolean(c.isFlagged);
+                  const isRevealed = Boolean(revealedCommentIds[c.id]);
+                  const repliesCount = c.replies?.length || 0;
+                  const isCollapsed = Boolean(collapsedThreadIds[c.id]);
+
+                  return (
+                    <div key={c.id} className="flex flex-col">
+                      {/* ROOT COMMENT BUBBLE */}
+                      <div className="flex gap-2.5 items-start group">
                         <UserAvatar
                           src={resolveAvatar(c.authorId, c.avatarUrl)}
                           name={c.name}
-                          sizeClass="w-8 h-8 text-xs"
+                          sizeClass="w-8 h-8 text-xs ring-2 ring-white shadow-2xs"
                           bg={c.avatarBg}
                         />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs">
-                            <strong className="font-bold text-[#0F172A]">{c.name}</strong> <span className="text-[#64748B]">• {c.time}</span>
-                          </div>
-                          <p className="text-xs text-[#334155] mt-0.5 leading-normal break-words">{c.text}</p>
-                          <div className="flex items-center gap-3 mt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleLikeComment(c.id)}
-                              data-testid={`like-comment-btn-${c.id}`}
-                              className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${isLikedComment ? 'text-rose-500 font-semibold' : 'text-[#64748B] hover:text-rose-500'
-                                }`}
-                            >
-                              <Heart size={11} className={isLikedComment ? 'fill-rose-500 text-rose-500' : ''} />
-                              <span>{c.likeCount || 0}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyingToId(isReplying ? null : c.id);
-                                setReplyInput('');
-                              }}
-                              data-testid={`reply-comment-btn-${c.id}`}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B] hover:text-[#0284C7] transition-colors cursor-pointer"
-                            >
-                              <CornerDownRight size={11} />
-                              <span>{isReplying ? 'Hủy' : 'Trả lời'}</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      {canDelete && (
-                        <button
-                          onClick={() => handleDeleteComment(c.id)}
-                          disabled={deletingCommentId === c.id}
-                          className="text-slate-400 hover:text-rose-600 p-1 rounded transition-colors opacity-70 group-hover:opacity-100 shrink-0 cursor-pointer disabled:opacity-30"
-                          title="Xóa bình luận"
-                          aria-label="Xóa bình luận"
-                          data-testid="delete-comment-btn"
-                        >
-                          {deletingCommentId === c.id ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <Trash2 size={13} />
-                          )}
-                        </button>
-                      )}
-                    </div>
 
-                    {/* NESTED REPLIES */}
-                    {c.replies && c.replies.length > 0 && (
-                      <div className="ml-8 pl-2.5 border-l-2 border-[#E2E8F0] flex flex-col gap-2 mt-1">
-                        {c.replies.map((reply) => {
-                          const canDeleteReply = Boolean(
-                            currentUser?.id && reply.authorId && reply.authorId === currentUser.id
-                          );
-                          const isLikedReply = Boolean(likedCommentIds[reply.id]);
-                          return (
-                            <div key={reply.id} className="flex gap-2 items-start justify-between group/reply">
-                              <div className="flex gap-2 items-start min-w-0 flex-1">
-                                <UserAvatar
-                                  src={resolveAvatar(reply.authorId, reply.avatarUrl)}
-                                  name={reply.name}
-                                  sizeClass="w-6 h-6 text-[10px]"
-                                  bg={reply.avatarBg || '#6366F1'}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px]">
-                                    <strong className="font-bold text-[#0F172A]">{reply.name}</strong>{' '}
-                                    <span className="text-[#64748B]">• {reply.time}</span>
-                                  </div>
-                                  <p className="text-xs text-[#334155] mt-0.5 leading-normal break-words">{reply.text}</p>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleLikeComment(reply.id)}
-                                    data-testid={`like-comment-btn-${reply.id}`}
-                                    className={`inline-flex items-center gap-1 text-[10px] font-medium mt-0.5 transition-colors cursor-pointer ${isLikedReply ? 'text-rose-500 font-semibold' : 'text-[#64748B] hover:text-rose-500'
-                                      }`}
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`rounded-2xl px-3.5 py-2.5 border transition-all relative ${
+                              isConstructive
+                                ? 'bg-gradient-to-br from-emerald-50/95 via-teal-50/80 to-sky-50/90 border-emerald-300 shadow-xs'
+                                : isFlagged
+                                ? 'bg-amber-50/80 border-amber-300/90'
+                                : 'bg-white border-slate-200/90 shadow-2xs hover:border-slate-300'
+                            }`}
+                          >
+                            {/* Top Author & Badge Row */}
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                                <strong className="font-extrabold text-[#0F172A]">{c.name}</strong>
+                                {isConstructive && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-extrabold tracking-tight shadow-2xs"
+                                    data-testid="constructive-comment-badge"
                                   >
-                                    <Heart size={10} className={isLikedReply ? 'fill-rose-500 text-rose-500' : ''} />
-                                    <span>{reply.likeCount || 0}</span>
-                                  </button>
-                                </div>
+                                    ✨ Góp ý học thuật • +3 Uy tín
+                                  </span>
+                                )}
                               </div>
-                              {canDeleteReply && (
+
+                              {canDelete && (
                                 <button
-                                  onClick={() => handleDeleteComment(reply.id)}
-                                  disabled={deletingCommentId === reply.id}
-                                  className="text-slate-400 hover:text-rose-600 p-1 rounded transition-colors opacity-70 group-hover/reply:opacity-100 shrink-0 cursor-pointer disabled:opacity-30"
-                                  title="Xóa phản hồi"
-                                  aria-label="Xóa phản hồi"
-                                  data-testid="delete-reply-btn"
+                                  onClick={() => handleDeleteComment(c.id)}
+                                  disabled={deletingCommentId === c.id}
+                                  className="text-slate-400 hover:text-rose-600 p-1 -mr-1 rounded-lg transition-colors opacity-60 group-hover:opacity-100 shrink-0 cursor-pointer disabled:opacity-30"
+                                  title="Xóa bình luận"
+                                  aria-label="Xóa bình luận"
+                                  data-testid="delete-comment-btn"
                                 >
-                                  {deletingCommentId === reply.id ? (
-                                    <Loader2 size={12} className="animate-spin" />
+                                  {deletingCommentId === c.id ? (
+                                    <Loader2 size={13} className="animate-spin" />
                                   ) : (
-                                    <Trash2 size={12} />
+                                    <Trash2 size={13} />
                                   )}
                                 </button>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
 
-                    {/* INLINE REPLY INPUT */}
-                    {isReplying && (
-                      <form
-                        onSubmit={(e) => handleAddReply(e, c.id)}
-                        className="ml-8 mt-1 flex items-center gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          value={replyInput}
-                          onChange={(e) => setReplyInput(e.target.value)}
-                          placeholder={`Trả lời ${c.name}...`}
-                          data-testid="reply-comment-input"
-                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#0284C7]"
-                          autoFocus
-                        />
-                        <button
-                          type="submit"
-                          disabled={!replyInput.trim() || isSubmittingReply}
-                          data-testid="submit-reply-btn"
-                          className="px-2.5 py-1.5 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors shrink-0"
+                            {/* Comment Body or Blurred Flagged Box */}
+                            {isFlagged && !isRevealed ? (
+                              <div className="mt-1.5 p-2.5 rounded-xl bg-amber-100/80 border border-amber-300 flex items-center justify-between gap-2.5">
+                                <span className="text-[11px] text-amber-950 font-medium leading-snug">
+                                  ⚠️ Bình luận bị làm mờ do PhoBERT AI phát hiện sắc thái tiêu cực.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedCommentIds((prev) => ({ ...prev, [c.id]: true }))
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-[10.5px] font-bold shrink-0 cursor-pointer transition-colors"
+                                >
+                                  Hiện nội dung
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="mt-1">
+                                <p className="text-xs text-[#1E293B] leading-relaxed break-words">
+                                  {renderCommentWithMention(c.text)}
+                                </p>
+                                {isFlagged && isRevealed && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedCommentIds((prev) => ({ ...prev, [c.id]: false }))
+                                    }
+                                    className="mt-1 text-[10px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                                  >
+                                    Ẩn lại bình luận
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Facebook-style Action Bar Below Bubble */}
+                          <div className="flex items-center gap-3.5 mt-1 ml-2 text-[11px]">
+                            <span className="text-[10.5px] text-[#94A3B8] font-medium">{c.time}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleLikeComment(c.id)}
+                              data-testid={`like-comment-btn-${c.id}`}
+                              aria-label={`Thả tim bình luận (${c.likeCount || 0})`}
+                              className={`inline-flex items-center gap-1 font-bold transition-colors cursor-pointer ${
+                                isLikedComment
+                                  ? 'text-rose-500'
+                                  : 'text-[#64748B] hover:text-rose-500'
+                              }`}
+                            >
+                              <Heart
+                                size={11}
+                                className={isLikedComment ? 'fill-rose-500 text-rose-500' : ''}
+                              />
+                              <span>Thích{c.likeCount ? ` (${c.likeCount})` : ''}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isReplying && !isSubReplyTarget) {
+                                  setReplyingToId(null);
+                                  setReplyTargetName(null);
+                                  setIsSubReplyTarget(false);
+                                } else {
+                                  setReplyingToId(c.id);
+                                  setReplyTargetName(c.name);
+                                  setIsSubReplyTarget(false);
+                                  setReplyInput('');
+                                }
+                              }}
+                              data-testid={`reply-comment-btn-${c.id}`}
+                              className="inline-flex items-center gap-1 font-bold text-[#64748B] hover:text-[#0284C7] transition-colors cursor-pointer"
+                            >
+                              <CornerDownRight size={11} />
+                              <span>{isReplying && !isSubReplyTarget ? 'Hủy' : 'Trả lời'}</span>
+                            </button>
+
+                            {repliesCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedThreadIds((prev) => ({
+                                    ...prev,
+                                    [c.id]: !isCollapsed,
+                                  }))
+                                }
+                                className="text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer ml-auto"
+                              >
+                                {isCollapsed
+                                  ? `▾ Xem ${repliesCount} phản hồi`
+                                  : `▴ Thu gọn (${repliesCount})`}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* NESTED REPLIES TREE (FACEBOOK 2-LEVEL WITH @MENTION TAGS) */}
+                      {repliesCount > 0 && !isCollapsed && (
+                        <div className="ml-4 pl-3.5 border-l-2 border-indigo-200/80 flex flex-col gap-2.5 mt-2">
+                          {c.replies!.map((reply) => {
+                            const canDeleteReply = Boolean(
+                              currentUser?.id &&
+                                reply.authorId &&
+                                reply.authorId === currentUser.id
+                            );
+                            const isLikedReply = Boolean(likedCommentIds[reply.id]);
+                            const isReplyConstructive = reply.moderationLabel === 'CONSTRUCTIVE';
+                            const isReplyFlagged = Boolean(reply.isFlagged);
+                            const isReplyRevealed = Boolean(revealedCommentIds[reply.id]);
+
+                            return (
+                              <div
+                                key={reply.id}
+                                className="flex gap-2 items-start group/reply relative"
+                              >
+                                {/* Curved horizontal branch connector */}
+                                <span className="w-2.5 h-3 border-b-2 border-l-2 border-indigo-200/80 rounded-bl-lg -ml-3.5 mt-2 shrink-0 pointer-events-none" />
+
+                                <UserAvatar
+                                  src={resolveAvatar(reply.authorId, reply.avatarUrl)}
+                                  name={reply.name}
+                                  sizeClass="w-6 h-6 text-[10px] ring-2 ring-white shadow-2xs"
+                                  bg={reply.avatarBg || '#6366F1'}
+                                />
+
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className={`rounded-2xl px-3 py-2 border transition-all ${
+                                      isReplyConstructive
+                                        ? 'bg-gradient-to-br from-emerald-50/90 to-sky-50/80 border-emerald-300'
+                                        : isReplyFlagged
+                                        ? 'bg-amber-50/80 border-amber-300/90'
+                                        : 'bg-white border-slate-200/90 shadow-2xs'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1.5">
+                                      <div className="flex items-center flex-wrap gap-1.5 text-[11px]">
+                                        <strong className="font-extrabold text-[#0F172A]">
+                                          {reply.name}
+                                        </strong>
+                                        {isReplyConstructive && (
+                                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold">
+                                            ✨ Góp ý học thuật • +3 Uy tín
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {canDeleteReply && (
+                                        <button
+                                          onClick={() => handleDeleteComment(reply.id)}
+                                          disabled={deletingCommentId === reply.id}
+                                          className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors opacity-60 group-hover/reply:opacity-100 shrink-0 cursor-pointer disabled:opacity-30"
+                                          title="Xóa phản hồi"
+                                          aria-label="Xóa phản hồi"
+                                          data-testid="delete-reply-btn"
+                                        >
+                                          {deletingCommentId === reply.id ? (
+                                            <Loader2 size={11} className="animate-spin" />
+                                          ) : (
+                                            <Trash2 size={11} />
+                                          )}
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {isReplyFlagged && !isReplyRevealed ? (
+                                      <div className="mt-1 p-2 rounded-lg bg-amber-100/80 border border-amber-300 flex items-center justify-between gap-2">
+                                        <span className="text-[10.5px] text-amber-950 font-medium">
+                                          ⚠️ Phản hồi bị làm mờ do PhoBERT AI phát hiện sắc thái tiêu cực.
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setRevealedCommentIds((prev) => ({
+                                              ...prev,
+                                              [reply.id]: true,
+                                            }))
+                                          }
+                                          className="px-2 py-0.5 rounded bg-amber-800 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+                                        >
+                                          Hiện
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <p className="text-xs text-[#1E293B] mt-0.5 leading-relaxed break-words">
+                                        {renderCommentWithMention(reply.text)}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  {/* Reply Action Bar: Timestamp, Like, and Reply-to-Reply (@tag) */}
+                                  <div className="flex items-center gap-3 mt-1 ml-2 text-[10.5px]">
+                                    <span className="text-[#94A3B8] font-medium">{reply.time}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleLikeComment(reply.id)}
+                                      data-testid={`like-comment-btn-${reply.id}`}
+                                      aria-label={`Thả tim phản hồi (${reply.likeCount || 0})`}
+                                      className={`inline-flex items-center gap-1 font-bold transition-colors cursor-pointer ${
+                                        isLikedReply
+                                          ? 'text-rose-500'
+                                          : 'text-[#64748B] hover:text-rose-500'
+                                      }`}
+                                    >
+                                      <Heart
+                                        size={10}
+                                        className={
+                                          isLikedReply ? 'fill-rose-500 text-rose-500' : ''
+                                        }
+                                      />
+                                      <span>Thích{reply.likeCount ? ` (${reply.likeCount})` : ''}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyingToId(c.id);
+                                        setReplyTargetName(reply.name);
+                                        setIsSubReplyTarget(true);
+                                        setReplyInput('');
+                                      }}
+                                      className="inline-flex items-center gap-1 font-bold text-[#64748B] hover:text-[#0284C7] transition-colors cursor-pointer"
+                                    >
+                                      <CornerDownRight size={10} />
+                                      <span>Trả lời</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* INLINE REPLY INPUT WITH FACEBOOK-STYLE @MENTION CHIP */}
+                      {isReplying && (
+                        <form
+                          onSubmit={(e) => handleAddReply(e, c.id)}
+                          className="ml-8 mt-2 bg-white p-2 rounded-xl border border-sky-200 shadow-xs flex flex-col gap-1.5"
                         >
-                          Gửi
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                );
-              })}
+                          <div className="flex items-center justify-between text-[10.5px] px-1">
+                            <span className="text-slate-500 flex items-center gap-1">
+                              <CornerDownRight size={11} className="text-[#0284C7]" />
+                              Đang trả lời
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-100 text-[#0284C7] font-bold">
+                                @{replyTargetName || c.name}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplyingToId(null);
+                                setReplyTargetName(null);
+                                setIsSubReplyTarget(false);
+                              }}
+                              className="text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
+                            >
+                              ✕ Hủy
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={replyInput}
+                              onChange={(e) => setReplyInput(e.target.value)}
+                              placeholder={`Viết phản hồi cho @${replyTargetName || c.name}...`}
+                              data-testid="reply-comment-input"
+                              className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0284C7]"
+                              autoFocus
+                            />
+                            <button
+                              type="submit"
+                              disabled={!replyInput.trim() || isSubmittingReply}
+                              data-testid="submit-reply-btn"
+                              className="px-3 py-1.5 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-bold rounded-lg cursor-pointer transition-colors shrink-0"
+                            >
+                              Gửi
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
 
+            {/* MAIN COMMENT COMPOSER */}
             <form onSubmit={handleAddComment} className="flex flex-col gap-2 mt-1">
               <textarea
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
-                placeholder="Viết bình luận của bạn..."
-                className="w-full p-2.5 rounded-xl border border-[#CBD5E1] text-xs focus:outline-none focus:ring-2 focus:ring-[#0284C7] resize-y min-h-[70px] bg-white"
+                placeholder="Chia sẻ nhận xét hoặc góp ý sửa lỗi học thuật (+3 điểm uy tín)..."
+                className="w-full p-3 rounded-xl border border-[#CBD5E1] text-xs focus:outline-none focus:ring-2 focus:ring-[#0284C7] resize-y min-h-[74px] bg-white shadow-2xs"
               ></textarea>
               <button
                 type="submit"
                 disabled={!commentInput.trim()}
-                className="button primary flex items-center justify-center gap-2 px-3 py-2 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white font-semibold rounded-xl text-xs w-full cursor-pointer transition-colors"
+                className="button primary flex items-center justify-center gap-2 px-3 py-2.5 bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:from-[#0369A1] hover:to-[#1D4ED8] disabled:opacity-50 text-white font-bold rounded-xl text-xs w-full cursor-pointer transition-all shadow-xs"
               >
                 Gửi bình luận
               </button>

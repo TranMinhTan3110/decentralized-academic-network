@@ -40,3 +40,12 @@ Thumbs.db
 chromedriver.exe
 report.html
 e2e-tests/python/screenshots/FAILURE_*.png
+
+# AI Model Weights (PhoBERT Fine-tuned Checkpoints > 100MB)
+services/recommendation-service/models/*
+!services/recommendation-service/models/.gitkeep
+*.safetensors
+*.bin
+*.pt
+phobert_comment_model.zip
+

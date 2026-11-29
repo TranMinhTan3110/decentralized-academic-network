@@ -9,6 +9,7 @@ pydantic>=2.6.0
 
 # PDF & Text Processing (Content Validator & RAG)
 pymupdf>=1.24.0
+pyvi>=0.1.1
 
 # Excel Test Case Generator
 openpyxl>=3.1.2
