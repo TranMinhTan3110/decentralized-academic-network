@@ -217,4 +217,67 @@ class DocumentControllerTest {
 
         verify(documentService).deleteDocument(docId, userId);
     }
+
+    @Test
+    void getDocumentsFeed_withKeywords_shouldCallKeywordsOverload() throws Exception {
+        PageResponse<DocumentFeedResponse> feed = PageResponse.<DocumentFeedResponse>builder()
+                .content(List.of(DocumentFeedResponse.builder().id(UUID.randomUUID()).title("Tagged Doc").build()))
+                .build();
+        when(documentService.getDocumentsFeed(any(), any(), any(), any(), any(), eq(List.of("java", "spring")), any(), any()))
+                .thenReturn(feed);
+
+        mockMvc.perform(get("/api/documents")
+                        .param("keywords", "java", "spring"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].title").value("Tagged Doc"));
+    }
+
+    @Test
+    void getMyViewHistory_shouldReturn200() throws Exception {
+        UUID userId = UUID.randomUUID();
+        PageResponse<DocumentFeedResponse> history = PageResponse.<DocumentFeedResponse>builder()
+                .content(List.of(DocumentFeedResponse.builder().id(UUID.randomUUID()).title("Viewed Doc").build()))
+                .build();
+        when(documentService.getMyViewHistory(eq(userId), any())).thenReturn(history);
+
+        mockMvc.perform(get("/api/v1/documents/views/me")
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].title").value("Viewed Doc"));
+    }
+
+    @Test
+    void downloadDocument_primaryAndAttachment_shouldReturnBytes() throws Exception {
+        UUID docId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(documentService.downloadDocument(docId, userId))
+                .thenReturn(new DocumentFileResponse("pdf".getBytes(), "lecture.pdf"));
+        when(documentService.downloadDocument(docId, userId, 1))
+                .thenReturn(new DocumentFileResponse("pptx".getBytes(), "slides.pptx"));
+
+        mockMvc.perform(get("/api/documents/" + docId + "/download")
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/documents/" + docId + "/download")
+                        .param("attachmentIndex", "1")
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void previewAttachment_andSpreadsheet_shouldReturn200() throws Exception {
+        UUID docId = UUID.randomUUID();
+        when(documentService.previewAttachment(eq(docId), eq(0), any()))
+                .thenReturn(new DocumentFileResponse("pdf".getBytes(), "preview.pdf"));
+        when(documentService.previewSpreadsheet(eq(docId), eq(1), any()))
+                .thenReturn(SpreadsheetPreviewResponse.builder().fileName("sheet.xlsx").build());
+
+        mockMvc.perform(get("/api/documents/" + docId + "/attachments/0/preview"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/documents/" + docId + "/attachments/1/spreadsheet-preview"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fileName").value("sheet.xlsx"));
+    }
 }
