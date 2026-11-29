@@ -35,6 +35,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -102,7 +103,7 @@ class AdminUserControllerTest {
         AdminUserResponse userResponse = createSampleUserResponse();
         Page<AdminUserResponse> page = new PageImpl<>(List.of(userResponse));
 
-        when(adminUserService.getUsers(anyInt(), anyInt(), any(), any(), any(), any()))
+        when(adminUserService.getUsers(anyInt(), anyInt(), any(), any(), any(), any(), any()))
                 .thenReturn(page);
 
         mockMvc.perform(get("/api/v1/admin/users")
@@ -110,6 +111,7 @@ class AdminUserControllerTest {
                         .param("page", "0")
                         .param("size", "20")
                         .param("search", "scholar")
+                        .param("university", "FTU")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
@@ -117,6 +119,8 @@ class AdminUserControllerTest {
                 .andExpect(jsonPath("$.data.content[0].totalUploads").value(48))
                 .andExpect(jsonPath("$.data.content[0].reputationPoints").value(612))
                 .andExpect(jsonPath("$.data.content[0].scholarTitle").value("Cao thủ"));
+
+        verify(adminUserService).getUsers(0, 20, "scholar", null, null, "FTU", null);
     }
 
     @Test

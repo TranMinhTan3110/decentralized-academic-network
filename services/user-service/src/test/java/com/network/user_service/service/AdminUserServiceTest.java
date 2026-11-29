@@ -93,7 +93,7 @@ class AdminUserServiceTest {
         Page<User> pagedUsers = new PageImpl<>(List.of(normalUser));
         when(userRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pagedUsers);
 
-        Page<AdminUserResponse> result = adminUserService.getUsers(0, 20, "scholar", "USER", "ACTIVE", null);
+        Page<AdminUserResponse> result = adminUserService.getUsers(0, 20, "scholar", "USER", "ACTIVE", null, null);
 
         assertThat(result).isNotNull();
         assertThat(result.getContent()).hasSize(1);

@@ -118,6 +118,26 @@ describe('AdminUserService Unit Tests', () => {
       expect(result.content[0].fullName).toBe('Lê Văn Backend');
     });
 
+    it('getUsers sends the university code when filtering by school', async () => {
+      vi.spyOn(authService, 'getAccessToken').mockReturnValue('mock-jwt-token');
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: true,
+            data: { content: [], pageNumber: 0, pageSize: 10, totalElements: 0, totalPages: 0, last: true },
+          }),
+      } as Response);
+
+      await adminUserService.getUsers({ page: 0, size: 10, university: 'FTU', role: 'USER' });
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/admin/users?page=0&size=10&role=USER&university=FTU'),
+        expect.objectContaining({ method: 'GET' })
+      );
+    });
+
     it('updateUserStatus sends PUT request with status and reason', async () => {
       const mockResponse = {
         success: true,
