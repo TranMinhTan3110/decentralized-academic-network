@@ -238,5 +238,129 @@ class AdminUserServiceTest {
         assertThat(stats.getBannedUsers()).isEqualTo(10L);
         assertThat(stats.getNewUsersThisWeek()).isEqualTo(15L);
     }
+
+    @Test
+    @DisplayName("getUsers thực thi Specification với đầy đủ bộ lọc và các giá trị biên page/size")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void getUsers_ExecutesSpecificationAndSanitizesPagination() {
+        Page<User> pagedUsers = new PageImpl<>(List.of(normalUser));
+        when(userRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pagedUsers);
+
+        UUID uniId = UUID.randomUUID();
+        adminUserService.getUsers(-5, 500, "  scholar  ", " user ", " active ", uniId);
+
+        org.mockito.ArgumentCaptor<Specification<User>> specCaptor = org.mockito.ArgumentCaptor.forClass(Specification.class);
+        org.mockito.ArgumentCaptor<Pageable> pageableCaptor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(userRepository).findAll(specCaptor.capture(), pageableCaptor.capture());
+
+        assertThat(pageableCaptor.getValue().getPageNumber()).isEqualTo(0);
+        assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(100);
+
+        jakarta.persistence.criteria.Root<User> root = mock(jakarta.persistence.criteria.Root.class);
+        jakarta.persistence.criteria.CriteriaQuery<?> query = mock(jakarta.persistence.criteria.CriteriaQuery.class);
+        jakarta.persistence.criteria.CriteriaBuilder cb = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        jakarta.persistence.criteria.Path path = mock(jakarta.persistence.criteria.Path.class);
+        jakarta.persistence.criteria.Expression strExpr = mock(jakarta.persistence.criteria.Expression.class);
+        jakarta.persistence.criteria.Predicate pred = mock(jakarta.persistence.criteria.Predicate.class);
+
+        lenient().when(root.get(anyString())).thenReturn(path);
+        lenient().when(path.get(anyString())).thenReturn(path);
+        lenient().when(cb.lower(any())).thenReturn(strExpr);
+        lenient().when(cb.upper(any())).thenReturn(strExpr);
+        lenient().when(cb.like(any(), anyString())).thenReturn(pred);
+        lenient().when(cb.or(any(), any(), any())).thenReturn(pred);
+        lenient().when(cb.equal(any(), any())).thenReturn(pred);
+        lenient().when(cb.and(any(jakarta.persistence.criteria.Predicate[].class))).thenReturn(pred);
+        lenient().when(query.getResultType()).thenReturn((Class) User.class);
+
+        jakarta.persistence.criteria.Predicate resultPred = specCaptor.getValue().toPredicate(root, query, cb);
+        assertThat(resultPred).isSameAs(pred);
+        verify(root).fetch("university", jakarta.persistence.criteria.JoinType.LEFT);
+    }
+
+    @Test
+    @DisplayName("getUsers Specification bỏ qua fetch khi query là count query và bỏ qua filter rỗng")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void getUsers_Specification_BlankFiltersAndCountQuery() {
+        User bareUser = User.builder()
+                .id(UUID.randomUUID())
+                .email("bare@dedocu.com")
+                .username("bare")
+                .role("USER")
+                .status("ACTIVE")
+                .build();
+        when(userRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(bareUser)));
+
+        Page<AdminUserResponse> res = adminUserService.getUsers(0, 0, "  ", "", null, null);
+        assertThat(res.getContent().get(0).getUniversityName()).isNull();
+        assertThat(res.getContent().get(0).getTotalUploads()).isEqualTo(0);
+        assertThat(res.getContent().get(0).getReputationPoints()).isEqualTo(0);
+        assertThat(res.getContent().get(0).getScholarTitle()).isEqualTo("Scholar Node");
+
+        org.mockito.ArgumentCaptor<Specification<User>> specCaptor = org.mockito.ArgumentCaptor.forClass(Specification.class);
+        verify(userRepository).findAll(specCaptor.capture(), any(Pageable.class));
+
+        jakarta.persistence.criteria.Root<User> root = mock(jakarta.persistence.criteria.Root.class);
+        jakarta.persistence.criteria.CriteriaQuery<?> query = mock(jakarta.persistence.criteria.CriteriaQuery.class);
+        jakarta.persistence.criteria.CriteriaBuilder cb = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        jakarta.persistence.criteria.Predicate pred = mock(jakarta.persistence.criteria.Predicate.class);
+
+        when(query.getResultType()).thenReturn((Class) Long.class);
+        when(cb.and(any(jakarta.persistence.criteria.Predicate[].class))).thenReturn(pred);
+
+        specCaptor.getValue().toPredicate(root, query, cb);
+        verify(root, never()).fetch(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("updateUserStatus xử lý null status, target không tồn tại, admin không tồn tại và mở khóa ACTIVE")
+    void updateUserStatus_EdgeCases() {
+        assertThatThrownBy(() -> adminUserService.updateUserStatus(
+                normalUserId, UpdateUserStatusRequest.builder().status(null).build(), "admin@dedocu.com"))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        UpdateUserStatusRequest activeReq = UpdateUserStatusRequest.builder().status("ACTIVE").build();
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> adminUserService.updateUserStatus(normalUserId, activeReq, "admin@dedocu.com"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.of(normalUser));
+        when(userRepository.findByEmail("missing@dedocu.com")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> adminUserService.updateUserStatus(normalUserId, activeReq, "missing@dedocu.com"))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        when(userRepository.findByEmail("admin@dedocu.com")).thenReturn(Optional.of(adminUser));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        AdminUserResponse res = adminUserService.updateUserStatus(normalUserId, activeReq, "admin@dedocu.com");
+        assertThat(res.getStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("updateUserRole xử lý role không hợp lệ/null, target không tồn tại và admin không tồn tại")
+    void updateUserRole_EdgeCases() {
+        assertThatThrownBy(() -> adminUserService.updateUserRole(
+                normalUserId, UpdateUserRoleRequest.builder().role(null).build(), "admin@dedocu.com"))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        assertThatThrownBy(() -> adminUserService.updateUserRole(
+                normalUserId, UpdateUserRoleRequest.builder().role("MODERATOR").build(), "admin@dedocu.com"))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        UpdateUserRoleRequest validReq = UpdateUserRoleRequest.builder().role("USER").build();
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> adminUserService.updateUserRole(normalUserId, validReq, "admin@dedocu.com"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.of(normalUser));
+        when(userRepository.findByEmail("missing@dedocu.com")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> adminUserService.updateUserRole(normalUserId, validReq, "missing@dedocu.com"))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
 }
 

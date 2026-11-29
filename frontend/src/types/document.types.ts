@@ -141,6 +141,8 @@ export interface DocumentDetail {
   attachments?: DocumentAttachment[];
   createdAt: string;
   updatedAt?: string;
+  isPinnedLocal?: boolean;
+  isPinnedRemote?: boolean;
   pages?: Array<{ heading: string; paragraphs: string[] }>;
   school?: string;
   subject?: string;
@@ -170,6 +172,9 @@ export interface CommentItemDto {
   likeCount: number;
   author?: AuthorSummary;
   replies?: CommentItemDto[];
+  moderationLabel?: 'NORMAL_NEUTRAL' | 'CONSTRUCTIVE' | 'TOXIC_OFFENSIVE' | string;
+  moderationScore?: number;
+  isFlagged?: boolean;
   createdAt: string;
 }
 

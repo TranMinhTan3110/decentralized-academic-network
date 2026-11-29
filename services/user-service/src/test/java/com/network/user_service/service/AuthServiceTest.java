@@ -440,6 +440,146 @@ class AuthServiceTest {
 
         assertThrows(InvalidCredentialsException.class, () -> authService.loginWithGoogle(request));
     }
+
+    @Test
+    @DisplayName("Đăng ký thất bại khi username đã thuộc tài khoản đã xác thực khác")
+    void register_DuplicateVerifiedUsername_ThrowsException() {
+        User otherVerified = User.builder()
+                .id(UUID.randomUUID())
+                .email("other@dedocu.vn")
+                .username("student01")
+                .isVerified(true)
+                .build();
+
+        when(userRepository.findByUsername("student01")).thenReturn(Optional.of(otherVerified));
+
+        assertThrows(com.network.user_service.exception.DuplicateResourceException.class,
+                () -> authService.register(registerRequest));
+    }
+
+    @Test
+    @DisplayName("Đăng ký giải phóng username của tài khoản chưa xác thực khác và cập nhật lại email chưa xác thực")
+    void register_UnverifiedUsernameAndEmail_ReclaimsAndUpdates() {
+        User otherUnverified = User.builder()
+                .id(UUID.randomUUID())
+                .email("old@dedocu.vn")
+                .username("student01")
+                .isVerified(false)
+                .build();
+
+        User sameEmailUnverified = User.builder()
+                .id(userId)
+                .email("student@dedocu.vn")
+                .username("old_username")
+                .isVerified(false)
+                .build();
+
+        when(userRepository.findByUsername("student01")).thenReturn(Optional.of(otherUnverified));
+        when(universityRepository.findById(universityId)).thenReturn(Optional.of(mockUniversity));
+        when(userRepository.findByEmail("student@dedocu.vn")).thenReturn(Optional.of(sameEmailUnverified));
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed_pw");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponse res = authService.register(registerRequest);
+
+        assertEquals("student01", res.getUsername());
+        assertTrue(otherUnverified.getUsername().startsWith("student01_"));
+        verify(userRepository, times(2)).save(any(User.class));
+        verify(emailService).sendOtpEmail(eq("student@dedocu.vn"), anyString(), eq("ACCOUNT_ACTIVATION"));
+    }
+
+    @Test
+    @DisplayName("Đăng ký thất bại khi email đã được sử dụng bởi tài khoản đã xác thực")
+    void register_DuplicateVerifiedEmail_ThrowsException() {
+        when(userRepository.findByUsername("student01")).thenReturn(Optional.empty());
+        when(universityRepository.findById(universityId)).thenReturn(Optional.of(mockUniversity));
+        when(userRepository.findByEmail("student@dedocu.vn")).thenReturn(Optional.of(mockUser));
+
+        assertThrows(com.network.user_service.exception.DuplicateResourceException.class,
+                () -> authService.register(registerRequest));
+    }
+
+    @Test
+    @DisplayName("Đăng ký với fullName rỗng sinh avatarText mặc định SC")
+    void register_BlankFullName_GeneratesDefaultAvatarText() {
+        RegisterRequest req = RegisterRequest.builder()
+                .email("blank@dedocu.vn")
+                .username("blankname")
+                .password("Password@123")
+                .fullName("   ")
+                .build();
+
+        when(userRepository.findByUsername("blankname")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("blank@dedocu.vn")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed_pw");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponse res = authService.register(req);
+
+        assertEquals("SC", res.getAvatarText());
+    }
+
+    @Test
+    @DisplayName("Đăng nhập thất bại khi sai mật khẩu hoặc tài khoản đã bị DELETED")
+    void login_WrongPasswordOrDeleted_ThrowsException() {
+        when(userRepository.findByEmail("student@dedocu.vn")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.matches("Password@123", "hashed_password_xyz")).thenReturn(false);
+
+        assertThrows(InvalidCredentialsException.class, () -> authService.login(loginRequest));
+
+        mockUser.setStatus("DELETED");
+        when(passwordEncoder.matches("Password@123", "hashed_password_xyz")).thenReturn(true);
+        InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> authService.login(loginRequest));
+        assertTrue(ex.getMessage().contains("đã bị xóa"));
+    }
+
+    @Test
+    @DisplayName("Đăng nhập Google khôi phục tài khoản DELETED và xử lý trùng username cho user mới")
+    void loginWithGoogle_DeletedUserAndUsernameCollision() {
+        User deletedUser = User.builder()
+                .id(userId)
+                .email("deleted@dedocu.vn")
+                .username("deleted_user")
+                .status("DELETED")
+                .isVerified(false)
+                .build();
+
+        GoogleTokenPayload payloadDeleted = GoogleTokenPayload.builder()
+                .email("deleted@dedocu.vn")
+                .name(null)
+                .picture(null)
+                .sub("sub-del")
+                .build();
+
+        when(googleTokenVerifier.verify("tok-del")).thenReturn(payloadDeleted);
+        when(userRepository.findByEmail("deleted@dedocu.vn")).thenReturn(Optional.of(deletedUser));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jwtService.generateToken(any(User.class))).thenReturn("jwt-reactivated");
+        when(jwtService.getExpirationInSeconds()).thenReturn(3600L);
+
+        AuthResponse reactivated = authService.loginWithGoogle(GoogleLoginRequest.builder().idToken("tok-del").build());
+        assertEquals("ACTIVE", reactivated.getUser().getStatus());
+        assertEquals("Google User", reactivated.getUser().getFullName());
+        assertTrue(reactivated.getUser().getAvatarUrl().contains("dicebear"));
+
+        // New user with username collision and no '@' / blank name & picture
+        GoogleTokenPayload payloadNew = GoogleTokenPayload.builder()
+                .email("collision@dedocu.vn")
+                .name("   ")
+                .picture("  ")
+                .sub("sub-new")
+                .build();
+
+        when(googleTokenVerifier.verify("tok-new")).thenReturn(payloadNew);
+        when(userRepository.findByEmail("collision@dedocu.vn")).thenReturn(Optional.empty());
+        when(userRepository.existsByUsername("collision")).thenReturn(true);
+        when(userRepository.existsByUsername("collision1")).thenReturn(false);
+        when(passwordEncoder.encode(anyString())).thenReturn("pw");
+
+        AuthResponse created = authService.loginWithGoogle(GoogleLoginRequest.builder().idToken("tok-new").build());
+        assertEquals("collision1", created.getUser().getUsername());
+        assertEquals("Google User", created.getUser().getFullName());
+    }
 }
 
 
