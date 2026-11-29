@@ -100,4 +100,57 @@ class JwtAuthenticationFilterTest {
         verify(filterChain).doFilter(request, response);
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
+
+    @Test
+    @DisplayName("Bỏ qua xác thực khi token không hợp lệ (isTokenValid trả về false)")
+    void doFilter_ShouldProceedWithoutAuth_WhenIsTokenValidReturnsFalse() throws ServletException, IOException {
+        String token = "expired.jwt.token";
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(jwtService.isTokenValid(token)).thenReturn(false);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    @DisplayName("Xác thực với danh sách quyền rỗng khi role là null")
+    void doFilter_ShouldAuthenticateWithEmptyAuthorities_WhenRoleIsNull() throws ServletException, IOException {
+        String token = "valid.norole.token";
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(jwtService.isTokenValid(token)).thenReturn(true);
+        when(jwtService.extractEmail(token)).thenReturn("student01@dedocu.vn");
+        when(jwtService.extractRole(token)).thenReturn(null);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Không ghi đè SecurityContext nếu email null hoặc đã có Authentication")
+    void doFilter_ShouldNotSetAuth_WhenEmailIsNullOrAlreadyAuthenticated() throws ServletException, IOException {
+        String token = "valid.noemail.token";
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(jwtService.isTokenValid(token)).thenReturn(true);
+        when(jwtService.extractEmail(token)).thenReturn(null);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+
+        // Đã có Authentication trong SecurityContext
+        var existingAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "existing@dedocu.vn", null, java.util.Collections.emptyList());
+        SecurityContextHolder.getContext().setAuthentication(existingAuth);
+        when(jwtService.isTokenValid(token)).thenReturn(true);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isSameAs(existingAuth);
+    }
 }
