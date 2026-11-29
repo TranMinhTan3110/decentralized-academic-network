@@ -143,6 +143,19 @@ class SocialInteractionServiceTest {
     }
 
     @Test
+    void addComment_toxicContent_cc_ccc_conCho_shouldThrowBadRequest() {
+        UUID docId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(documentRepo.existsById(docId)).thenReturn(true);
+
+        for (String toxic : List.of("cc", "ccc", "bình thường mà con chó", "m xạo lol à", "đm ngu")) {
+            CreateCommentRequest req = CreateCommentRequest.builder().content(toxic).build();
+            assertThrows(BadRequestException.class, () -> service.addComment(docId, userId, req),
+                    "Should reject toxic comment: " + toxic);
+        }
+    }
+
+    @Test
     void getComments_shouldReturnPage() {
         UUID docId = UUID.randomUUID();
         UUID cId = UUID.randomUUID();

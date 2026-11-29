@@ -948,10 +948,10 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
         }
 
         String lower = content.toLowerCase(Locale.ROOT)
-                .replaceAll("(?<=[a-zà-ỹ])[\\.\\*\\-\\_]+(?=[a-zà-ỹ])", "");
+                .replaceAll("(?<=[\\p{L}])[\\.\\*\\-\\_]+(?=[\\p{L}])", "");
 
-        // Tier-1 Instant Guard (< 1ms): Chặn ngay từ tục tĩu nặng kể cả khi AI service chưa bật
-        if (lower.matches(".*\\b(địt|đm|dm|đkm|dkm|đcm|dcm|cmm|vcl|vãi\\s*lồn|con\\s*cặc|cái\\s*lồn|xạo\\s*lồn|xao\\s*lol|xạo\\s*lol|xao\\s*lon|xl|loz|lồn|cặc|đéo|xàm\\s*lồn|quần\\s*què|óc\\s*chó|ngu\\s*như\\s*bò|cút\\s*mẹ|con\\s*mẹ\\s*mày|mẹ\\s*mày|như\\s*cức|như\\s*cứt|cức|cứt|thằng\\s*ngu|đồ\\s*ngu|súc\\s*vật)\\b.*")) {
+        // Tier-1 Instant Guard (< 1ms): Chặn ngay từ tục tĩu nặng kể cả khi AI service chưa bật (hỗ trợ đầy đủ Unicode tiếng Việt với (?U))
+        if (lower.matches("(?U).*\\b(địt|đm|dm|dmm|đmm|đkm|dkm|đcm|dcm|cmm|cmn|vcl|vkl|vl|vll|vler|vãi\\s*lồn|con\\s*cặc|cái\\s*lồn|cc+|cl|clm|clgt|xạo\\s*lồn|xao\\s*lol|xạo\\s*lol|xao\\s*lon|xl|loz|lồn|cặc|đéo|deo|xàm\\s*lồn|quần\\s*què|óc\\s*chó|ngu\\s*như\\s*bò|ngu\\s*như\\s*chó|ngu\\s*vcl|cút\\s*mẹ|chết\\s*mẹ|con\\s*mẹ\\s*mày|mẹ\\s*mày|bố\\s*mày|cha\\s*mày|như\\s*cức|như\\s*cứt|ăn\\s*cứt|ăn\\s*cức|cức|cứt|thằng\\s*ngu|đồ\\s*ngu|con\\s*ngu|thằng\\s*chó|con\\s*chó|đồ\\s*chó|chó\\s*đẻ|con\\s*đĩ|con\\s*điếm|phò|khốn\\s*nạn|bố\\s*láo|mất\\s*dạy|vô\\s*học|súc\\s*vật)\\b.*")) {
             return new ModerationOutcome(
                     "TOXIC_OFFENSIVE",
                     0.985,
@@ -960,57 +960,71 @@ public class SocialInteractionServiceImpl implements SocialInteractionService {
             );
         }
 
-        // Gọi HTTP sang Python FastAPI PhoBERT endpoint với timeout 1500ms
-        try {
-            String baseUrl = System.getenv().getOrDefault("RECOMMENDATION_SERVICE_URL", "http://127.0.0.1:8000");
-            String escapedContent = content
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\r", "\\r");
-            String escapedCtx = (documentContext != null ? documentContext : "")
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", " ")
-                    .replace("\r", " ");
-            String jsonBody = "{\"content\":\"" + escapedContent + "\",\"document_id\":\""
-                    + (documentId != null ? documentId : "") + "\",\"author_id\":\""
-                    + (userId != null ? userId : "") + "\",\"document_context\":\""
-                    + escapedCtx + "\"}";
-
-            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofMillis(800))
-                    .build();
-            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create(baseUrl + "/api/v1/recommendations/comments/moderate"))
-                    .timeout(java.time.Duration.ofMillis(1500))
-                    .header("Content-Type", "application/json")
-                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(jsonBody, java.nio.charset.StandardCharsets.UTF_8))
-                    .build();
-
-            java.net.http.HttpResponse<String> resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200 && resp.body() != null) {
-                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(resp.body());
-                com.fasterxml.jackson.databind.JsonNode data = root.path("data");
-                if (!data.isMissingNode() && !data.isNull()) {
-                    String label = data.path("label").asText("NORMAL_NEUTRAL");
-                    double conf = data.path("confidence").asDouble(0.95);
-                    String action = data.path("action_suggested").asText("APPROVE");
-                    String reason = data.path("reason").asText("Hợp lệ");
-                    return new ModerationOutcome(label, conf, action, reason);
-                }
-            }
-        } catch (Exception ignored) {
-            // Circuit Breaker fallback below
+        // Gọi HTTP sang Python FastAPI PhoBERT endpoint (tự động thử cả biến môi trường, Docker DNS và localhost)
+        String configuredUrl = System.getenv("RECOMMENDATION_SERVICE_URL");
+        List<String> candidateBaseUrls = new ArrayList<>();
+        if (configuredUrl != null && !configuredUrl.isBlank()) {
+            candidateBaseUrls.add(configuredUrl.trim().replaceAll("/+$", ""));
+        }
+        if (!candidateBaseUrls.contains("http://recommendation-service:8000")) {
+            candidateBaseUrls.add("http://recommendation-service:8000");
+        }
+        if (!candidateBaseUrls.contains("http://127.0.0.1:8000")) {
+            candidateBaseUrls.add("http://127.0.0.1:8000");
         }
 
-        // Fallback Heuristic khi chạy offline/unit test
-        if (lower.matches(".*\\b(rác\\s*rưởi|tài\\s*liệu\\s*rác|như\\s*rác|lừa\\s*đảo|vớ\\s*vẩn|nhảm\\s*nhí|câu\\s*điểm)\\b.*")) {
+        String escapedContent = content
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        String escapedCtx = (documentContext != null ? documentContext : "")
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", " ")
+                .replace("\r", " ");
+        String jsonBody = "{\"content\":\"" + escapedContent + "\",\"document_id\":\""
+                + (documentId != null ? documentId : "") + "\",\"author_id\":\""
+                + (userId != null ? userId : "") + "\",\"document_context\":\""
+                + escapedCtx + "\"}";
+
+        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofMillis(700))
+                .build();
+
+        for (String baseUrl : candidateBaseUrls) {
+            try {
+                java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(baseUrl + "/api/v1/recommendations/comments/moderate"))
+                        .timeout(java.time.Duration.ofMillis(1500))
+                        .header("Content-Type", "application/json")
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(jsonBody, java.nio.charset.StandardCharsets.UTF_8))
+                        .build();
+
+                java.net.http.HttpResponse<String> resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200 && resp.body() != null) {
+                    com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                    com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(resp.body());
+                    com.fasterxml.jackson.databind.JsonNode data = root.path("data");
+                    if (!data.isMissingNode() && !data.isNull()) {
+                        String label = data.path("label").asText("NORMAL_NEUTRAL");
+                        double conf = data.path("confidence").asDouble(0.95);
+                        String action = data.path("action_suggested").asText("APPROVE");
+                        String reason = data.path("reason").asText("Hợp lệ");
+                        return new ModerationOutcome(label, conf, action, reason);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Thử tiếp candidate URL kế tiếp
+            }
+        }
+
+        // Fallback Heuristic khi chạy offline/unit test (bật cờ (?U) để \b nhận diện chính xác chữ tiếng Việt có dấu)
+        if (lower.matches("(?U).*\\b(rác\\s*rưởi|tài\\s*liệu\\s*rác|như\\s*rác|lừa\\s*đảo|vớ\\s*vẩn|nhảm\\s*nhí|câu\\s*điểm)\\b.*")) {
             return new ModerationOutcome("TOXIC_OFFENSIVE", 0.76, "HIDE_AND_FLAG", "Bình luận có sắc thái tiêu cực");
         }
         if (content.split("\\s+").length >= 9
-                && lower.matches(".*\\b(công\\s*thức|đạo\\s*hàm|tích\\s*phân|định\\s*lý|thuật\\s*toán|ma\\s*trận|bị\\s*nhầm|bị\\s*sai|nên\\s*sửa|bổ\\s*sung|góp\\s*ý|trang\\s*\\d+|câu\\s*\\d+)\\b.*")) {
+                && lower.matches("(?U).*\\b(công\\s*thức|đạo\\s*hàm|tích\\s*phân|định\\s*lý|thuật\\s*toán|ma\\s*trận|bị\\s*nhầm|bị\\s*sai|nên\\s*sửa|bổ\\s*sung|góp\\s*ý|trang\\s*\\d+|câu\\s*\\d+)\\b.*")) {
             return new ModerationOutcome("CONSTRUCTIVE", 0.94, "HIGHLIGHT_AND_REWARD", "Đóng góp học thuật giá trị");
         }
         return new ModerationOutcome("NORMAL_NEUTRAL", 0.95, "APPROVE", "Hợp lệ");
