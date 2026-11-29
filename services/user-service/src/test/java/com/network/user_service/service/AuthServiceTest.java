@@ -12,7 +12,9 @@ import com.network.user_service.dto.response.UserResponse;
 import com.network.user_service.entity.University;
 import com.network.user_service.entity.User;
 import com.network.user_service.entity.UserVerificationCode;
+import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.InvalidCredentialsException;
+import org.springframework.http.HttpStatus;
 import com.network.user_service.repository.UniversityRepository;
 import com.network.user_service.repository.UserRepository;
 import com.network.user_service.repository.UserVerificationCodeRepository;
@@ -208,6 +210,27 @@ class AuthServiceTest {
 
         InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> authService.login(loginRequest));
         assertTrue(ex.getMessage().contains("chưa được xác minh email"));
+    }
+
+    @Test
+    @DisplayName("Đăng nhập thất bại khi tài khoản đã bị quản trị viên khóa")
+    void login_BannedAccount_ThrowsForbidden() {
+        User bannedUser = User.builder()
+                .email("student@dedocu.vn")
+                .passwordHash("hashed_password_xyz")
+                .isVerified(true)
+                .role("USER")
+                .status("BANNED")
+                .build();
+
+        when(userRepository.findByEmail("student@dedocu.vn")).thenReturn(Optional.of(bannedUser));
+        when(passwordEncoder.matches("Password@123", "hashed_password_xyz")).thenReturn(true);
+
+        AppException ex = assertThrows(AppException.class, () -> authService.login(loginRequest));
+
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        assertTrue(ex.getMessage().contains("bị khóa"));
+        verify(jwtService, never()).generateToken(any(User.class));
     }
 
     @Test
@@ -426,6 +449,35 @@ class AuthServiceTest {
         assertNotNull(response);
         assertEquals("jwt.google.existing", response.getAccessToken());
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    @DisplayName("Đăng nhập Google thất bại khi tài khoản đã bị khóa")
+    void loginWithGoogle_BannedAccount_ThrowsForbidden() {
+        GoogleLoginRequest request = GoogleLoginRequest.builder()
+                .idToken("mocked-google-id-token")
+                .build();
+
+        GoogleTokenPayload payload = GoogleTokenPayload.builder()
+                .email("student@dedocu.vn")
+                .name("Banned User")
+                .sub("google-sub-banned")
+                .build();
+
+        User bannedUser = User.builder()
+                .email("student@dedocu.vn")
+                .username("student01")
+                .status("BANNED")
+                .isVerified(true)
+                .build();
+
+        when(googleTokenVerifier.verify("mocked-google-id-token")).thenReturn(payload);
+        when(userRepository.findByEmail("student@dedocu.vn")).thenReturn(Optional.of(bannedUser));
+
+        AppException ex = assertThrows(AppException.class, () -> authService.loginWithGoogle(request));
+
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        verify(jwtService, never()).generateToken(any(User.class));
     }
 
     @Test
