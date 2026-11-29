@@ -12,9 +12,11 @@ import com.network.user_service.dto.response.UserResponse;
 import com.network.user_service.entity.University;
 import com.network.user_service.entity.User;
 import com.network.user_service.entity.UserVerificationCode;
+import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.DuplicateResourceException;
 import com.network.user_service.exception.InvalidCredentialsException;
 import com.network.user_service.exception.ResourceNotFoundException;
+import org.springframework.http.HttpStatus;
 import com.network.user_service.repository.UniversityRepository;
 import com.network.user_service.repository.UserRepository;
 import com.network.user_service.repository.UserVerificationCodeRepository;
@@ -203,6 +205,10 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidCredentialsException("Tài khoản này đã bị xóa hoặc không còn tồn tại");
         }
 
+        if ("BANNED".equals(user.getStatus())) {
+            throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+        }
+
         // Kiểm tra xem đã kích hoạt email chưa
         if (!Boolean.TRUE.equals(user.getIsVerified())) {
             throw new InvalidCredentialsException("Tài khoản chưa được xác minh email. Vui lòng nhập mã OTP để kích hoạt");
@@ -273,6 +279,9 @@ public class AuthServiceImpl implements AuthService {
         String email = payload.getEmail().trim().toLowerCase();
 
         User user = userRepository.findByEmail(email).map(existingUser -> {
+            if ("BANNED".equals(existingUser.getStatus())) {
+                throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+            }
             if ("DELETED".equals(existingUser.getStatus())) {
                 existingUser.setStatus("ACTIVE");
                 existingUser.setUniversity(null);
