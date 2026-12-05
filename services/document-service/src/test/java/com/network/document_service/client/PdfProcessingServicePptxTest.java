@@ -70,5 +70,13 @@ class PdfProcessingServicePptxTest {
         try (PDDocument previewDoc = Loader.loadPDF(new RandomAccessReadBuffer(preview2Slides))) {
             assertEquals(2, previewDoc.getNumberOfPages());
         }
+
+        // Kiểm tra đếm nhanh số slide (extractPptxSlideCountFast) và render giới hạn số slide khi Upload (maxSlides = 2)
+        assertEquals(4, service.extractPptxSlideCountFast(pptxBytes));
+        byte[] fastUploadPreview = service.convertOfficePptxToPdfNative(pptxBytes, "pptx", 2);
+        assertNotNull(fastUploadPreview);
+        try (PDDocument fastDoc = Loader.loadPDF(new RandomAccessReadBuffer(fastUploadPreview))) {
+            assertEquals(2, fastDoc.getNumberOfPages());
+        }
     }
 }

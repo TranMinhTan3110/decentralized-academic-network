@@ -20,17 +20,20 @@ TEENCODE_DICT: Dict[str, str] = {
     "nhiu": "nhiều", "j": "gì", "gi": "gì", "b": "bạn",
     "m": "mày", "t": "tao", "xao": "xạo", "xl": "xạo lồn", "lol": "lồn", "loz": "lồn", "lon": "lồn",
     "cac": "cặc", "cak": "cặc", "del": "đéo", "dell": "đéo",
-    "đm": "địt mẹ", "dm": "địt mẹ", "đkm": "địt con mẹ", "dkm": "địt con mẹ",
-    "vcl": "vãi cả lồn", "vl": "vãi lồn", "vler": "vãi lồn", "đéo": "đéo", "deo": "đéo",
-    "cc": "con cặc", "cl": "cái lồn", "ngu": "ngu", "óc chó": "óc chó",
+    "đm": "địt mẹ", "dm": "địt mẹ", "dmm": "địt mẹ mày", "đmm": "địt mẹ mày",
+    "đkm": "địt con mẹ", "dkm": "địt con mẹ",
+    "vcl": "vãi cả lồn", "vkl": "vãi cả lồn", "vl": "vãi lồn", "vll": "vãi lồn", "vler": "vãi lồn",
+    "đéo": "đéo", "deo": "đéo",
+    "cc": "con cặc", "ccc": "con cặc", "cl": "cái lồn", "clm": "cái lồn mẹ", "clgt": "cái lồn gì thế",
+    "ngu": "ngu", "óc chó": "óc chó",
     "cức": "cứt", "cut": "cứt", "cmm": "con mẹ mày", "cmn": "con mẹ nó", "đcm": "địt con mẹ", "dcm": "địt con mẹ"
 }
 
 # Tầng 1: Từ khóa độc hại nặng (Chặn trực tiếp trong < 1ms, tiết kiệm CPU trên EC2)
 SEVERE_TOXIC_PATTERNS = [
-    r"\b(địt|đm|dm|đkm|dkm|đcm|dcm|cmm|vcl|vãi\s*lồn|con\s*cặc|cái\s*lồn|xạo\s*lồn|xao\s*lol|xạo\s*lol|xao\s*lon|xl|loz|lồn|cặc|đéo|xàm\s*lồn|quần\s*què|như\s*cứt|như\s*cức|ăn\s*cứt|ăn\s*cức|cứt|cức)\b",
-    r"\b(óc\s*chó|ngu\s*như\s*bò|ngu\s*như\s*chó|ngu\s*vcl|đồ\s*ngu|thằng\s*ngu|con\s*điếm|khốn\s*nạn|súc\s*vật|mặt\s*lồn|mặt\s*cặc)\b",
-    r"\b(con\s*mẹ\s*mày|mẹ\s*mày|cút\s*mẹ|chết\s*mẹ|bố\s*mày|thằng\s*chó|con\s*chó|bố\s*láo|mất\s*dạy|vô\s*học)\b",
+    r"\b(địt|đm|dm|dmm|đmm|đkm|dkm|đcm|dcm|cmm|cmn|vcl|vkl|vl|vler|vãi\s*lồn|con\s*cặc|cái\s*lồn|cc|ccc|cl|clm|clgt|xạo\s*lồn|xao\s*lol|xạo\s*lol|xao\s*lon|xl|loz|lồn|cặc|đéo|deo|xàm\s*lồn|quần\s*què|như\s*cứt|như\s*cức|ăn\s*cứt|ăn\s*cức|cứt|cức)\b",
+    r"\b(óc\s*chó|ngu\s*như\s*bò|ngu\s*như\s*chó|ngu\s*vcl|đồ\s*ngu|thằng\s*ngu|con\s*ngu|ngu\s*dốt|ngu\s*si|con\s*điếm|con\s*đĩ|phò|khốn\s*nạn|súc\s*vật|mặt\s*lồn|mặt\s*cặc)\b",
+    r"\b(con\s*mẹ\s*mày|mẹ\s*mày|cút\s*mẹ|chết\s*mẹ|bố\s*mày|cha\s*mày|thằng\s*chó|con\s*chó|đồ\s*chó|chó\s*đẻ|bố\s*láo|mất\s*dạy|vô\s*học)\b",
 ]
 
 # Tầng 1: Từ khóa tiêu cực / chê bai gay gắt mức độ vừa (Cảnh báo làm mờ)
@@ -124,6 +127,12 @@ class PhoBERTCommentModerator:
 
         # Phá ký tự chèn giữa chữ để lách luật (vd: đ.m -> đm, n*g*u -> ngu)
         cleaned = re.sub(r"(?<=[a-zà-ỹ])[\.\*\-\_]+(?=[a-zà-ỹ])", "", cleaned)
+
+        # Chuẩn hóa từ viết tắt lặp chữ (vd: ccc/cccc -> cc, vlll -> vl, dmmm -> dm) trước khi rút gọn ký tự
+        cleaned = re.sub(r"\bc{2,}\b", "cc", cleaned)
+        cleaned = re.sub(r"\b([dđ])m{2,}\b", r"\1m", cleaned)
+        cleaned = re.sub(r"\bvl{2,}\b", "vl", cleaned)
+        cleaned = re.sub(r"\bcl{2,}\b", "cl", cleaned)
 
         # Rút gọn ký tự kéo dài (vd: hayyyyy -> hay)
         cleaned = re.sub(r"([a-zà-ỹ])\1{2,}", r"\1", cleaned)

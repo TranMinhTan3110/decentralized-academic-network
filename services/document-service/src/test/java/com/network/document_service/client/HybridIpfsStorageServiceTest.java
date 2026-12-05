@@ -113,4 +113,21 @@ class HybridIpfsStorageServiceTest {
         assertThrows(com.network.document_service.exception.IpfsStorageException.class,
                 () -> service.uploadFile(resource, "fallback.pdf"));
     }
+
+    @Test
+    void unpin_coversNullBlankSuccessAndException() {
+        IpfsProperties props = new IpfsProperties();
+        props.setMode("hybrid");
+        HybridIpfsStorageServiceImpl service = new HybridIpfsStorageServiceImpl(props, localClient, pinataClient);
+
+        service.unpin(null);
+        service.unpin("   ");
+        verifyNoInteractions(localClient);
+
+        service.unpin("QmValidCid123");
+        verify(localClient).unpin("QmValidCid123");
+
+        doThrow(new RuntimeException("Kubo unpin error")).when(localClient).unpin("QmFailCid");
+        assertDoesNotThrow(() -> service.unpin("QmFailCid"));
+    }
 }
