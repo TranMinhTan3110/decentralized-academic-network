@@ -233,4 +233,43 @@ class UserServiceClientTest {
         when(webClient.post()).thenThrow(new RuntimeException("Down"));
         assertDoesNotThrow(() -> client.recordReputationEvent(uid, "UPLOAD", "ref", "key"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void searchUserIds_coversAllBranches() {
+        assertTrue(client.searchUserIds(null, 10).isEmpty());
+        assertTrue(client.searchUserIds("   ", 10).isEmpty());
+
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        AuthorSummaryDto d1 = AuthorSummaryDto.builder().id(u1).username("a").build();
+        AuthorSummaryDto d2 = AuthorSummaryDto.builder().id(u2).username("b").build();
+        AuthorSummaryDto dup = AuthorSummaryDto.builder().id(u1).username("a2").build();
+        AuthorSummaryDto nullId = AuthorSummaryDto.builder().id(null).username("none").build();
+
+        when(webClient.get()).thenReturn(requestHeadersUriSpec);
+        when(requestHeadersUriSpec.uri(any(Function.class))).thenAnswer(inv -> {
+            Function<org.springframework.web.util.UriBuilder, java.net.URI> fn = inv.getArgument(0);
+            org.springframework.web.util.DefaultUriBuilderFactory factory =
+                    new org.springframework.web.util.DefaultUriBuilderFactory("http://localhost:8081");
+            java.net.URI built = fn.apply(factory.builder());
+            assertTrue(built.toString().contains("/api/v1/users/search"));
+            assertTrue(built.toString().contains("q=minh"));
+            assertTrue(built.toString().contains("limit=5"));
+            return requestHeadersSpec;
+        });
+        when(requestHeadersSpec.retrieve()).thenReturn(responseSpec);
+        when(responseSpec.bodyToMono(any(ParameterizedTypeReference.class)))
+                .thenReturn(Mono.just(ApiResponse.success(List.of(d1, d2, dup, nullId))));
+
+        List<UUID> ids = client.searchUserIds("  minh  ", 5);
+        assertEquals(List.of(u1, u2), ids);
+
+        when(responseSpec.bodyToMono(any(ParameterizedTypeReference.class)))
+                .thenReturn(Mono.just(ApiResponse.success(null)));
+        assertTrue(client.searchUserIds("minh", 5).isEmpty());
+
+        when(webClient.get()).thenThrow(new RuntimeException("User service timeout"));
+        assertTrue(client.searchUserIds("minh", 5).isEmpty());
+    }
 }
