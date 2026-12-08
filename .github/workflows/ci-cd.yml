@@ -44,7 +44,7 @@ jobs:
         run: npx commitlint --last --verbose
 
   # =========================================================================
-  # 2. PATHS FILTER: Nhận diện service nào có thay đổi code
+  # 2. PATHS FILTER: Tách riêng phạm vi CI Test vs CD Deploy (tránh deploy thừa)
   # =========================================================================
   changes:
     name: Detect Changed Services
@@ -53,6 +53,9 @@ jobs:
       user-service: ${{ steps.filter.outputs.user-service }}
       document-service: ${{ steps.filter.outputs.document-service }}
       recommendation-service: ${{ steps.filter.outputs.recommendation-service }}
+      user-deploy: ${{ steps.filter.outputs.user-deploy }}
+      document-deploy: ${{ steps.filter.outputs.document-deploy }}
+      recommendation-deploy: ${{ steps.filter.outputs.recommendation-deploy }}
       api-gateway: ${{ steps.filter.outputs.api-gateway }}
       frontend: ${{ steps.filter.outputs.frontend }}
       e2e-tests: ${{ steps.filter.outputs.e2e-tests }}
@@ -68,10 +71,25 @@ jobs:
           filters: |
             user-service:
               - 'services/user-service/**'
+            user-deploy:
+              - 'services/user-service/src/main/**'
+              - 'services/user-service/pom.xml'
+              - 'services/user-service/Dockerfile'
             document-service:
               - 'services/document-service/**'
+            document-deploy:
+              - 'services/document-service/src/main/**'
+              - 'services/document-service/pom.xml'
+              - 'services/document-service/Dockerfile'
             recommendation-service:
               - 'services/recommendation-service/**'
+            recommendation-deploy:
+              - 'services/recommendation-service/app/**'
+              - 'services/recommendation-service/alembic/**'
+              - 'services/recommendation-service/alembic.ini'
+              - 'services/recommendation-service/main.py'
+              - 'services/recommendation-service/requirements.txt'
+              - 'services/recommendation-service/Dockerfile'
             api-gateway:
               - 'api-gateway/**'
             frontend:
@@ -85,7 +103,7 @@ jobs:
               - 'commitlint.config.js'
 
   # =========================================================================
-  # 3. BACKEND UNIT TESTS: Chạy Unit Test cho các service thay đổi
+  # 3. BACKEND UNIT TESTS: Chạy song song cùng lúc với Integration Tests
   # =========================================================================
   backend-unit:
     name: Backend Unit Tests
@@ -124,17 +142,17 @@ jobs:
       - name: Unit Test User Service
         if: needs.changes.outputs.user-service == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./services/user-service
-        run: mvn clean test
+        run: mvn test -B
 
       - name: Unit Test Document Service
         if: needs.changes.outputs.document-service == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./services/document-service
-        run: mvn clean test
+        run: mvn test -B
 
       - name: Unit Test API Gateway
         if: needs.changes.outputs.api-gateway == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./api-gateway
-        run: mvn clean test
+        run: mvn test -B
 
       - name: Unit Test Recommendation Service
         if: needs.changes.outputs.recommendation-service == 'true' || needs.changes.outputs.workflows == 'true'
@@ -149,19 +167,17 @@ jobs:
           fi
 
   # =========================================================================
-  # 4. BACKEND INTEGRATION TESTS: Chạy IT với PostgreSQL Container thật
+  # 4. BACKEND INTEGRATION TESTS: Chạy SONG SONG với backend-unit trên Postgres 16
   # =========================================================================
   backend-it:
     name: Backend Integration Tests
     runs-on: ubuntu-latest
-    needs: [changes, backend-unit]
+    needs: [changes]
     if: |
-      always() &&
-      (needs.changes.outputs.user-service == 'true' ||
-       needs.changes.outputs.document-service == 'true' ||
-       needs.changes.outputs.recommendation-service == 'true' ||
-       needs.changes.outputs.workflows == 'true') &&
-      needs.backend-unit.result == 'success'
+      needs.changes.outputs.user-service == 'true' ||
+      needs.changes.outputs.document-service == 'true' ||
+      needs.changes.outputs.recommendation-service == 'true' ||
+      needs.changes.outputs.workflows == 'true'
     services:
       postgres:
         image: postgres:16-alpine
@@ -173,7 +189,7 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
           --health-retries 5
     steps:
@@ -205,7 +221,6 @@ jobs:
           cache: 'pip'
           cache-dependency-path: 'services/recommendation-service/requirements.txt'
 
-      # 1. User Service Integration Tests
       - name: Run User Service Integration Tests
         if: needs.changes.outputs.user-service == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./services/user-service
@@ -213,15 +228,13 @@ jobs:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/user_service_db
           SPRING_DATASOURCE_USERNAME: postgres
           SPRING_DATASOURCE_PASSWORD: password
-        run: mvn verify -DskipUnitTests=true -Dspring.profiles.active=test || mvn verify -Dspring.profiles.active=test
+        run: mvn verify -B -DskipUnitTests=true -Dspring.profiles.active=test || mvn verify -B -Dspring.profiles.active=test
 
-      # 2. Document Service Integration Tests (*IT.java)
       - name: Run Document Service Integration Tests
         if: needs.changes.outputs.document-service == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./services/document-service
-        run: mvn test -Dtest="*IT" -Dsurefire.failIfNoSpecifiedTests=false -Dspring.profiles.active=test
+        run: mvn test -B -Dtest="*IT" -Dsurefire.failIfNoSpecifiedTests=false -Dspring.profiles.active=test
 
-      # 3. Recommendation Service Integration Tests
       - name: Run Recommendation Service Integration Tests
         if: needs.changes.outputs.recommendation-service == 'true' || needs.changes.outputs.workflows == 'true'
         working-directory: ./services/recommendation-service
@@ -277,7 +290,7 @@ jobs:
         run: npm run build
 
   # =========================================================================
-  # 6. SECURITY: Quét lộ Secret & Token bí mật
+  # 6. SECURITY: Quét lộ Secret trên phạm vi commit mới (nhanh & chính xác)
   # =========================================================================
   security:
     name: Security & Secret Scan
@@ -288,20 +301,30 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Secret Scan (TruffleHog)
+      - name: Secret Scan (TruffleHog - PR Diff)
+        if: github.event_name == 'pull_request'
+        uses: trufflesecurity/trufflehog@main
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          extra_args: --only-verified
+        continue-on-error: true
+
+      - name: Secret Scan (TruffleHog - Push)
+        if: github.event_name != 'pull_request'
         uses: trufflesecurity/trufflehog@main
         with:
           extra_args: --only-verified
         continue-on-error: true
 
   # =========================================================================
-  # 7. API TESTS: Chạy Newman Postman Collection nếu có
+  # 7. API TESTS: Chạy Newman Postman Collection nếu có trong api-tests/
   # =========================================================================
   api-tests:
     name: API & Contract Tests
     runs-on: ubuntu-latest
-    needs: [backend-it]
-    if: always() && needs.backend-it.result != 'failure' && needs.backend-it.result != 'cancelled'
+    needs: [changes]
+    if: always() && needs.changes.result == 'success'
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -349,136 +372,173 @@ jobs:
           echo "CI Gate PASSED: All jobs passed or were skipped appropriately."
 
   # =========================================================================
-  # 9. CD: BUILD DOCKER IMAGES & PUSH TO DOCKER HUB & DEPLOY TO AWS EC2
+  # 9a. CD BUILD (SONG SONG + DOCKER BUILDX GHA CACHE): Chỉ build service đổi code app
   # =========================================================================
-  deploy-ec2:
-    name: Build, Push to Docker Hub & Deploy to EC2
+  build-user-image:
+    name: Build & Push User Image
     runs-on: ubuntu-latest
     needs: [ci-gate, changes]
     if: |
-      github.event_name == 'push' && github.ref == 'refs/heads/dev' && (
-        needs.changes.outputs.user-service == 'true' ||
-        needs.changes.outputs.document-service == 'true' ||
-        needs.changes.outputs.recommendation-service == 'true' ||
-        needs.changes.outputs.workflows == 'true'
-      )
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/dev' &&
+      needs.ci-gate.result == 'success' &&
+      needs.changes.outputs.user-deploy == 'true'
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build & Push User Service
-        if: needs.changes.outputs.user-service == 'true' || needs.changes.outputs.workflows == 'true'
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: ./services/user-service
           file: ./services/user-service/Dockerfile
           push: true
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/dedocu-user-service:latest
+          cache-from: type=gha,scope=user-service
+          cache-to: type=gha,mode=max,scope=user-service
 
-      - name: Build & Push Document Service
-        if: needs.changes.outputs.document-service == 'true' || needs.changes.outputs.workflows == 'true'
-        uses: docker/build-push-action@v6
+  build-document-image:
+    name: Build & Push Document Image
+    runs-on: ubuntu-latest
+    needs: [ci-gate, changes]
+    if: |
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/dev' &&
+      needs.ci-gate.result == 'success' &&
+      needs.changes.outputs.document-deploy == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
         with:
           context: ./services/document-service
           file: ./services/document-service/Dockerfile
           push: true
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/dedocu-document-service:latest
+          cache-from: type=gha,scope=document-service
+          cache-to: type=gha,mode=max,scope=document-service
 
-      - name: Build & Push Recommendation Service
-        if: needs.changes.outputs.recommendation-service == 'true' || needs.changes.outputs.workflows == 'true'
-        uses: docker/build-push-action@v6
+  build-recommendation-image:
+    name: Build & Push Recommendation Image
+    runs-on: ubuntu-latest
+    needs: [ci-gate, changes]
+    if: |
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/dev' &&
+      needs.ci-gate.result == 'success' &&
+      needs.changes.outputs.recommendation-deploy == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
         with:
           context: ./services/recommendation-service
           file: ./services/recommendation-service/Dockerfile
           push: true
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/dedocu-recommendation-service:latest
+          cache-from: type=gha,scope=recommendation-service
+          cache-to: type=gha,mode=max,scope=recommendation-service
 
+  # =========================================================================
+  # 9b. CD DEPLOY: SSH vào AWS EC2 kéo đúng service đổi mới (~30-45s)
+  # =========================================================================
+  deploy-ec2:
+    name: Deploy Updated Services to AWS EC2
+    runs-on: ubuntu-latest
+    needs: [ci-gate, changes, build-user-image, build-document-image, build-recommendation-image]
+    if: |
+      always() &&
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/dev' &&
+      needs.ci-gate.result == 'success' &&
+      (
+        needs.changes.outputs.user-deploy == 'true' ||
+        needs.changes.outputs.document-deploy == 'true' ||
+        needs.changes.outputs.recommendation-deploy == 'true'
+      ) &&
+      needs.build-user-image.result != 'failure' &&
+      needs.build-document-image.result != 'failure' &&
+      needs.build-recommendation-image.result != 'failure'
+    steps:
       - name: Deploy to AWS EC2 via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
-          command_timeout: 30m
+          command_timeout: 15m
           script: |
             cd /home/ubuntu/decentralized-academic-network
             git checkout dev
             git pull origin dev
             cd infrastructure
 
-            # Dọn dẹp image thừa/cũ để giải phóng ổ cứng và RAM
             docker image prune -f
 
-            # Kéo tuần tự từng service thay đổi để chống nghẽn CPU t3.micro
             PULL_SERVICES=""
-            if [ "${{ needs.changes.outputs.user-service }}" = "true" ] || [ "${{ needs.changes.outputs.workflows }}" = "true" ]; then
+            if [ "${{ needs.changes.outputs.user-deploy }}" = "true" ]; then
               docker compose pull user-service
               PULL_SERVICES="$PULL_SERVICES user-service"
             fi
-            if [ "${{ needs.changes.outputs.document-service }}" = "true" ] || [ "${{ needs.changes.outputs.workflows }}" = "true" ]; then
+            if [ "${{ needs.changes.outputs.document-deploy }}" = "true" ]; then
               docker compose pull document-service
               PULL_SERVICES="$PULL_SERVICES document-service"
             fi
-            if [ "${{ needs.changes.outputs.recommendation-service }}" = "true" ] || [ "${{ needs.changes.outputs.workflows }}" = "true" ]; then
+            if [ "${{ needs.changes.outputs.recommendation-deploy }}" = "true" ]; then
               docker compose pull recommendation-service
               PULL_SERVICES="$PULL_SERVICES recommendation-service"
             fi
 
-            # Khởi động lại các container mới cập nhật
             if [ -n "$PULL_SERVICES" ]; then
               docker compose up -d $PULL_SERVICES
-            else
-              docker compose up -d
             fi
 
   # =========================================================================
-  # 10. E2E SELENIUM TESTS (JAVA & PYTHON): Tự động quét & chạy toàn bộ E2E
-  #     của cả nhóm trên môi trường Test (Staging) sau khi deploy xong
+  # 10a. E2E SELENIUM JAVA (CHẠY SONG SONG VỚI PYTHON)
   # =========================================================================
-  e2e-staging:
-    name: E2E Selenium Tests (Java & Python)
+  e2e-java-staging:
+    name: E2E Selenium (Java)
     runs-on: ubuntu-latest
     needs: [ci-gate, changes, deploy-ec2]
-    timeout-minutes: 25
+    timeout-minutes: 15
     if: |
+      always() &&
       !cancelled() &&
       needs.ci-gate.result == 'success' &&
-      (needs.deploy-ec2.result == 'success' || needs.deploy-ec2.result == 'skipped') &&
       (
         github.event_name == 'workflow_dispatch' ||
         github.event_name == 'schedule' ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+        needs.deploy-ec2.result == 'success' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.e2e-tests == 'true')
       )
     env:
       E2E_BASE_URL: https://dedocu-dev.vercel.app
       E2E_API_URL: https://dedocu.duckdns.org/doc
-      E2E_USER_API_URL: https://dedocu.duckdns.org/user
       E2E_HEADLESS: "true"
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Wait for Staging Backend & Frontend to be healthy
+      - name: Wait for Staging Healthcheck
         run: |
-          echo "Checking Staging Frontend ($E2E_BASE_URL) & Backend ($E2E_API_URL)..."
           for i in $(seq 1 18); do
             FE_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$E2E_BASE_URL" || echo "000")
             BE_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$E2E_API_URL/api/v1/documents" || echo "000")
             echo "Attempt $i: FE=$FE_CODE, BE=$BE_CODE"
             if [ "$FE_CODE" = "200" ] && [ "$BE_CODE" = "200" ]; then
-              echo "Staging environment is healthy!"
               exit 0
             fi
-            sleep 10
+            sleep 5
           done
           echo "::warning::Staging healthcheck did not return 200 within timeout, proceeding anyway..."
 
@@ -489,6 +549,62 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      - name: Run Java Selenium E2E Suite
+        working-directory: ./e2e-tests
+        run: |
+          mvn test -B \
+            -DexcludedGroups=local-db \
+            -DbaseUrl="${{ env.E2E_BASE_URL }}" \
+            -Dheadless=true
+
+      - name: Upload Java E2E Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-java-reports
+          path: e2e-tests/target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # =========================================================================
+  # 10b. E2E SELENIUM PYTHON (CHẠY SONG SONG VỚI JAVA)
+  # =========================================================================
+  e2e-python-staging:
+    name: E2E Selenium (Python)
+    runs-on: ubuntu-latest
+    needs: [ci-gate, changes, deploy-ec2]
+    timeout-minutes: 15
+    if: |
+      always() &&
+      !cancelled() &&
+      needs.ci-gate.result == 'success' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'schedule' ||
+        needs.deploy-ec2.result == 'success' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.e2e-tests == 'true')
+      )
+    env:
+      E2E_BASE_URL: https://dedocu-dev.vercel.app
+      E2E_API_URL: https://dedocu.duckdns.org/doc
+      E2E_USER_API_URL: https://dedocu.duckdns.org/user
+      E2E_HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for Staging Healthcheck
+        run: |
+          for i in $(seq 1 18); do
+            FE_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$E2E_BASE_URL" || echo "000")
+            BE_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$E2E_API_URL/api/v1/documents" || echo "000")
+            echo "Attempt $i: FE=$FE_CODE, BE=$BE_CODE"
+            if [ "$FE_CODE" = "200" ] && [ "$BE_CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::warning::Staging healthcheck did not return 200 within timeout, proceeding anyway..."
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -496,17 +612,6 @@ jobs:
           cache: 'pip'
           cache-dependency-path: 'e2e-tests/python/requirements.txt'
 
-      # 10a. Chạy TẤT CẢ các file Java Selenium (*Test.java) ngoại trừ các bài gắn @Tag("local-db")
-      #      Bất kỳ file *Test.java nào thành viên mới thêm vào e2e-tests/ đều tự động được chạy!
-      - name: Run Java Selenium E2E Suite (All Staging-Ready Tests)
-        working-directory: ./e2e-tests
-        run: |
-          mvn test \
-            -DexcludedGroups=local-db \
-            -DbaseUrl="${{ env.E2E_BASE_URL }}" \
-            -Dheadless=true
-
-      # 10b. Tự động đăng nhập lấy JWT tươi & chạy TẤT CẢ kịch bản Python Selenium (scenarios/test_*.py)
       - name: Install Python Selenium dependencies
         working-directory: ./e2e-tests/python
         run: pip install -r requirements.txt
@@ -521,30 +626,24 @@ jobs:
           if [ -n "$TOKEN" ]; then
             echo "::add-mask::$TOKEN"
             echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
-            echo "Obtained fresh staging JWT token for Python E2E."
           else
-            echo "::warning::Could not obtain staging JWT token; Python E2E will run without pre-injected token."
             echo "token=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run Python Selenium E2E Suite (All Scenarios)
+      - name: Run Python Selenium E2E Suite
         working-directory: ./e2e-tests/python
         continue-on-error: true
         env:
           E2E_ACCESS_TOKEN: ${{ steps.auth.outputs.token }}
-        run: |
-          pytest scenarios/ -v --html=report.html --self-contained-html
+        run: pytest scenarios/ -v --html=report.html --self-contained-html
 
-      - name: Upload E2E Test Reports & Screenshots
+      - name: Upload Python E2E Reports & Screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-selenium-reports
+          name: e2e-python-reports
           path: |
-            e2e-tests/target/surefire-reports/
             e2e-tests/python/report.html
             e2e-tests/python/screenshots/
           if-no-files-found: ignore
           retention-days: 14
-
-
