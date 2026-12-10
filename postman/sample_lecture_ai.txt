@@ -1,0 +1,7 @@
+Chương 1: Tổng quan về Cấu trúc Dữ liệu và Giải thuật trong Học máy
+
+Cấu trúc dữ liệu là nền tảng quan trọng giúp tổ chức, lưu trữ và truy xuất thông tin hiệu quả trong các hệ thống phần mềm hiện đại. Các cấu trúc dữ liệu cơ bản bao gồm danh sách liên kết (Linked List), ngăn xếp (Stack), hàng đợi (Queue), bảng băm (Hash Table), cây nhị phân tìm kiếm (Binary Search Tree) và đồ thị (Graph). Khi thiết kế hệ thống quy mô lớn, sinh viên cần phân tích độ phức tạp thời gian O(n), O(log n) và độ phức tạp không gian để tối ưu hóa hiệu năng ứng dụng.
+
+Chương 2: Kiến trúc RAG (Retrieval-Augmented Generation) trong Trợ lý Học thuật AI
+
+Kiến trúc RAG kết hợp hai thành phần cốt lõi là bộ truy xuất ngữ nghĩa (Retriever) và mô hình ngôn ngữ lớn (Generator). Khi người dùng đặt câu hỏi, hệ thống sẽ tìm kiếm các đoạn văn bản (chunks) liên quan nhất từ kho tài liệu học thuật đã được phân tách và lưu trữ trong cơ sở dữ liệu. Sau đó, các đoạn trích dẫn kèm số trang được đưa vào ngữ cảnh để mô hình sinh câu trả lời chính xác, minh bạch nguồn gốc và giảm thiểu hiện tượng ảo giác thông tin (hallucination). Trong mạng lưới học thuật phi tập trung DeDocu, kiến trúc RAG hỗ trợ sinh viên ôn tập nhanh bài giảng, tra cứu khái niệm và tự động tạo câu hỏi trắc nghiệm đánh giá năng lực.

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b1e7c9f8-2943-4c91-b3f0-4598912d8a01",
     "name": "document-service",
-    "description": "Postman Collection kiểm thử tự động toàn bộ 29 API endpoints của document-service (Port 8082, TC_DOC_000 đến TC_DOC_025).",
+    "description": "DOC-02/DOC-03 real API tests for local or staging. Unique test uploads, real login/taxonomy, strict assertions and document cleanup. Legacy Freemium/Admin cases are retained but skipped by default.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -11,23 +11,27 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "if (!pm.variables.get(\"testUserId\") || pm.variables.get(\"testUserId\") === \"\" || pm.variables.get(\"testUserId\") === \"{{testUserId}}\") {",
-          "    pm.variables.set(\"testUserId\", \"10000000-0000-0000-0000-000000000001\");",
+          "const url = pm.request.url.toString();",
+          "if (url.endsWith('/api/v1/auth/login')) {",
+          "    for (const key of ['documentTestToken', 'documentTestLoginRunId', 'documentTestUserId', 'documentTestDocId', 'documentTestCommentId', 'documentTestReplyId', 'documentTestUniversityId', 'documentTestCourseId']) pm.environment.unset(key);",
           "}",
-          "if (!pm.variables.get(\"testAdminId\") || pm.variables.get(\"testAdminId\") === \"\" || pm.variables.get(\"testAdminId\") === \"{{testAdminId}}\") {",
-          "    pm.variables.set(\"testAdminId\", \"20000000-0000-0000-0000-000000000001\");",
+          "if (!url.endsWith('/api/v1/auth/login') && (!pm.environment.get('documentTestToken') || pm.environment.get('documentTestLoginRunId') !== pm.variables.get('documentTestRunId'))) {",
+          "    pm.execution.skipRequest();",
+          "    throw new Error('A successful login in this run is required before authenticated requests');",
           "}",
-          "if (!pm.variables.get(\"docId\") || pm.variables.get(\"docId\") === \"\" || pm.variables.get(\"docId\") === \"{{docId}}\") {",
-          "    pm.variables.set(\"docId\", \"77777777-7777-7777-7777-000000000001\");",
+          "if (!pm.variables.get('documentTestRunId')) {",
+          "    pm.execution.skipRequest();",
+          "    throw new Error('Use the local runner or configure a unique documentTestRunId');",
           "}",
-          "if (!pm.variables.get(\"courseId\") || pm.variables.get(\"courseId\") === \"\" || pm.variables.get(\"courseId\") === \"{{courseId}}\") {",
-          "    pm.variables.set(\"courseId\", \"55555555-5555-5555-5555-000000000001\");",
+          "if (pm.request.body && pm.request.body.mode === 'raw') pm.request.body.raw = pm.variables.replaceIn(pm.request.body.raw);",
+          "if (url.includes('/documents/{{documentTestDocId}}') && !pm.environment.get('documentTestDocId')) {",
+          "    pm.execution.skipRequest();",
+          "    throw new Error('Upload must succeed before dependent document requests');",
           "}",
-          "if (!pm.variables.get(\"commentId\") || pm.variables.get(\"commentId\") === \"\" || pm.variables.get(\"commentId\") === \"{{commentId}}\") {",
-          "    pm.variables.set(\"commentId\", \"00000000-0000-0000-0000-000000000000\");",
-          "}",
-          "if (!pm.variables.get(\"notificationId\") || pm.variables.get(\"notificationId\") === \"\" || pm.variables.get(\"notificationId\") === \"{{notificationId}}\") {",
-          "    pm.variables.set(\"notificationId\", \"00000000-0000-0000-0000-000000000000\");",
+          "if (pm.request.method === 'POST' && url.endsWith('/documents/upload') && pm.request.headers.has('Authorization')) {",
+          "    for (const key of ['documentTestUserId', 'documentTestCourseId', 'documentTestUniversityId']) {",
+          "        if (!pm.environment.get(key)) { pm.execution.skipRequest(); throw new Error('Missing real API prerequisite: ' + key); }",
+          "    }",
           "}"
         ]
       }
@@ -40,146 +44,957 @@
       "type": "string"
     },
     {
-      "key": "testUserId",
-      "value": "10000000-0000-0000-0000-000000000001",
+      "key": "userServiceUrl",
+      "value": "http://localhost:8081",
       "type": "string"
     },
     {
-      "key": "testAdminId",
-      "value": "20000000-0000-0000-0000-000000000001",
+      "key": "documentTestEmail",
+      "value": "",
       "type": "string"
     },
     {
-      "key": "docId",
-      "value": "77777777-7777-7777-7777-000000000001",
+      "key": "documentTestPassword",
+      "value": "",
       "type": "string"
     },
     {
-      "key": "courseId",
-      "value": "55555555-5555-5555-5555-000000000001",
+      "key": "documentTestToken",
+      "value": "",
       "type": "string"
     },
     {
-      "key": "commentId",
-      "value": "00000000-0000-0000-0000-000000000000",
+      "key": "documentTestRunId",
+      "value": "",
       "type": "string"
     },
     {
-      "key": "notificationId",
-      "value": "00000000-0000-0000-0000-000000000000",
+      "key": "documentTestPdfPath",
+      "value": "",
       "type": "string"
     },
     {
-      "key": "previewIpfsCid",
-      "value": "QmZ4tDuvesekSs4qM5ZBKpXiZGun7S2CYtEZRB3DYX5Xij",
+      "key": "documentTestInvalidPdfPath",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "documentTestPdfBytes",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "runLegacyDocumentCases",
+      "value": "false",
+      "type": "string"
+    },
+    {
+      "key": "documentTestExpectedPages",
+      "value": "4",
+      "type": "string"
+    },
+    {
+      "key": "documentTestPdfSha256",
+      "value": "",
       "type": "string"
     }
   ],
   "item": [
     {
+      "name": "0. Real-data Setup",
+      "item": [
+        {
+          "name": "TC_DOC_SETUP_Login - Login with a real local account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{userServiceUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{documentTestEmail}}\",\n  \"password\": \"{{documentTestPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.variables.get('documentTestEmail') || !pm.variables.get('documentTestPassword')) {",
+                  "    pm.execution.skipRequest();",
+                  "}",
+                  "for (const key of ['documentTestDocId', 'documentTestCommentId', 'documentTestReplyId', 'documentTestUserId']) pm.environment.unset(key);",
+                  "pm.variables.set('documentTestTitle', 'PostmanDOC ' + pm.variables.get('documentTestRunId'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Login returned a real access token and user', () => {",
+                  "    pm.expect(data.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.user.id).to.be.a('string').and.not.empty;",
+                  "});",
+                  "if (pm.response.code === 200 && data && data.accessToken) {",
+                  "    pm.environment.set('documentTestToken', data.accessToken);",
+                  "    pm.environment.set('documentTestLoginRunId', pm.variables.get('documentTestRunId'));",
+                  "}",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_SETUP_Profile - Resolve authenticated user from user-service",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{userServiceUrl}}/api/v1/users/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Verified active local account', () => {",
+                  "    pm.expect(data.id).to.match(/^[0-9a-f-]{36}$/i);",
+                  "    pm.expect(data.isVerified).to.eql(true);",
+                  "});",
+                  "if (pm.response.code === 200 && data && data.id) pm.environment.set('documentTestUserId', data.id);",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "1. Taxonomy",
       "item": [
         {
           "name": "TC_DOC_000_Universities - GET /api/v1/universities - Danh sách trường đại học",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/universities"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Response success true\", function () { pm.expect(res.success).to.eql(true); });",
-                  "pm.test(\"Data is array\", function () { pm.expect(res.data).to.be.an('array'); });"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Real university list is non-empty', () => pm.expect(data).to.be.an('array').and.not.empty);",
+                  "if (data && data.length) pm.environment.set('documentTestUniversityId', data[0].id);",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_000_University_Detail - University detail",
           "request": {
             "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/universities",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "universities"]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/universities/{{documentTestUniversityId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Selected university returned', () => pm.expect(data.id).to.eql(pm.environment.get('documentTestUniversityId')));",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
+        },
+        {
+          "name": "TC_DOC_000_Faculties - University faculties",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/universities/{{documentTestUniversityId}}/faculties"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Faculties array', () => pm.expect(data).to.be.an('array'));",
+                  "})();"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "TC_DOC_000_Courses - GET /api/v1/courses - Danh mục các môn học",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/courses"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Response success true\", function () { pm.expect(res.success).to.eql(true); });",
-                  "if (res.data && res.data.length > 0) { pm.environment.set(\"courseId\", res.data[0].id); }"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Real courses list is non-empty', () => pm.expect(data).to.be.an('array').and.not.empty);",
+                  "if (data && data.length) {",
+                  "    pm.environment.set('documentTestCourseId', data[0].id);",
+                  "    pm.environment.set('documentTestCourseArea', data[0].area);",
+                  "}",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/courses",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "courses"]
-            }
-          }
+          ]
         },
         {
           "name": "TC_DOC_000_Course_Detail - GET /api/v1/courses/:id - Chi tiết môn học & tài liệu liên quan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/courses/{{documentTestCourseId}}"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Selected course detail and documents', () => {",
+                  "    pm.expect(data.id).to.eql(pm.environment.get('documentTestCourseId'));",
+                  "    pm.expect(data.recentDocuments).to.be.an('array');",
+                  "    pm.expect(data.documentCount).to.be.a('number');",
+                  "});",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/courses/{{courseId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "courses", "{{courseId}}"]
-            }
-          }
+          ]
         },
         {
           "name": "TC_DOC_000_Taxonomy_Areas - GET /api/v1/taxonomy/areas - Danh mục các khối ngành học",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/taxonomy/areas"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Data is array of areas\", function () { pm.expect(res.data).to.be.an('array'); });"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Taxonomy areas are strings', () => { pm.expect(data).to.be.an('array').and.not.empty; data.forEach(a => pm.expect(a).to.be.a('string')); });",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_000_Courses_Filter - Filter courses by real area",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/courses?area={{documentTestCourseArea}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Courses match selected area', () => { pm.expect(data).to.be.an('array').and.not.empty; data.forEach(c => pm.expect(c.area).to.eql(pm.environment.get('documentTestCourseArea'))); });",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Document Management & Preview",
+      "item": [
+        {
+          "name": "TC_DOC_005_Invalid_Signature - Reject a fake PDF",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "{{documentTestTitle}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Disposable DOC-02 DOC-03 academic document",
+                  "type": "text"
+                },
+                {
+                  "key": "docType",
+                  "value": "SLIDE",
+                  "type": "text"
+                },
+                {
+                  "key": "academicYear",
+                  "value": "2026",
+                  "type": "text"
+                },
+                {
+                  "key": "semester",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "courseId",
+                  "value": "{{documentTestCourseId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "universityId",
+                  "value": "{{documentTestUniversityId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "unlockPointsRequired",
+                  "value": "10",
+                  "type": "text"
+                },
+                {
+                  "key": "freePages",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "blurLockEnabled",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "{{documentTestInvalidPdfPath}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=false', () => pm.expect(res.success).to.eql(false));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_005_Upload - POST /api/v1/documents/upload - Đăng tải tài liệu PDF lên IPFS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "{{documentTestTitle}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Disposable DOC-02 DOC-03 academic document",
+                  "type": "text"
+                },
+                {
+                  "key": "docType",
+                  "value": "SLIDE",
+                  "type": "text"
+                },
+                {
+                  "key": "academicYear",
+                  "value": "2026",
+                  "type": "text"
+                },
+                {
+                  "key": "semester",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "courseId",
+                  "value": "{{documentTestCourseId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "universityId",
+                  "value": "{{documentTestUniversityId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "unlockPointsRequired",
+                  "value": "10",
+                  "type": "text"
+                },
+                {
+                  "key": "freePages",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "blurLockEnabled",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "{{documentTestPdfPath}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "if (pm.response.code === 201 && data && data.id && data.author && data.author.id === pm.environment.get('documentTestUserId') && data.title === pm.variables.get('documentTestTitle')) {",
+                  "    pm.environment.set('documentTestDocId', data.id);",
+                  "    pm.environment.set('documentTestOriginalCid', data.ipfsCid);",
+                  "    pm.environment.set('documentTestPreviewCid', data.previewIpfsCid);",
+                  "    pm.environment.set('documentTestThumbnailUrl', data.thumbnailUrl);",
+                  "}",
+                  "pm.test('Real PDF stored on IPFS with a separate preview', () => {",
+                  "    pm.expect(data.title).to.eql(pm.variables.get('documentTestTitle'));",
+                  "    pm.expect(data.author.id).to.eql(pm.environment.get('documentTestUserId'));",
+                  "    pm.expect(data.ipfsCid).to.match(/^(Qm|bafy)/);",
+                  "    pm.expect(data.previewIpfsCid).to.match(/^(Qm|bafy)/);",
+                  "    pm.expect(data.previewIpfsCid).not.to.eql(data.ipfsCid);",
+                  "    pm.expect(data.thumbnailUrl).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.totalPages).to.eql(Number(pm.variables.get('documentTestExpectedPages') || 4));",
+                  "    pm.expect(data.freePages).to.eql(3);",
+                  "    pm.expect(data.fileSizeBytes).to.eql(Number(pm.variables.get('documentTestPdfBytes')));",
+                  "    pm.expect(data.status).to.eql('PUBLISHED');",
+                  "    pm.expect(data.likeCount).to.eql(0);",
+                  "    pm.expect(data.commentCount).to.eql(0);",
+                  "    pm.expect(data.bookmarkCount).to.eql(0);",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_002_Document_Detail - GET /api/v1/documents/:id - Chi tiết một tài liệu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Persisted document identity and metadata', () => {",
+                  "    pm.expect(data.id).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.title).to.eql(pm.variables.get('documentTestTitle'));",
+                  "    pm.expect(data.author.id).to.eql(pm.environment.get('documentTestUserId'));",
+                  "    pm.expect(data.totalPages).to.eql(Number(pm.variables.get('documentTestExpectedPages') || 4));",
+                  "    pm.expect(data.freePages).to.eql(3);",
+                  "    pm.expect(data.courseId).to.eql(pm.environment.get('documentTestCourseId'));",
+                  "    pm.expect(data.universityId).to.eql(pm.environment.get('documentTestUniversityId'));",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_002_Anonymous_Detail - Hide original CID from anonymous reader",
           "request": {
             "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/taxonomy/areas",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "taxonomy", "areas"]
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Locked original and attachments are hidden', () => {",
+                  "    pm.expect(data.id).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.isBlurLocked).to.eql(true);",
+                  "    pm.expect(data.ipfsCid).to.be.null;",
+                  "    pm.expect(data.fileUrl).to.be.null;",
+                  "    pm.expect(data.previewIpfsCid).to.eql(pm.environment.get('documentTestPreviewCid'));",
+                  "    (data.attachments || []).forEach(a => { pm.expect(a.ipfsCid).to.be.null; pm.expect(a.fileUrl).to.be.null; });",
+                  "});",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
+        },
+        {
+          "name": "TC_DOC_008_Preview - GET /api/v1/documents/:id/preview - Xem trước 3 trang đầu tài liệu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/preview"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Three-page preview references uploaded PDF', () => {",
+                  "    pm.expect(data.documentId).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.freePages).to.eql(3);",
+                  "    pm.expect(data.totalPages).to.eql(Number(pm.variables.get('documentTestExpectedPages') || 4));",
+                  "    pm.expect(data.previewIpfsCid).to.eql(pm.environment.get('documentTestPreviewCid'));",
+                  "    pm.expect(data.previewPages).to.be.an('array').and.not.empty;",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_008_Download_PDF - Read uploaded PDF bytes from IPFS",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/download"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 PDF', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf'); });",
+                  "pm.test('Downloaded PDF matches the actual uploaded bytes', () => {",
+                  "    pm.expect(pm.response.text()).to.match(/^%PDF-/);",
+                  "    const expected = pm.variables.get('documentTestPdfSha256');",
+                  "    if (expected) {",
+                  "        const CryptoJS = require('crypto-js');",
+                  "        const actual = CryptoJS.SHA256(CryptoJS.lib.WordArray.create(pm.response.stream)).toString();",
+                  "        pm.expect(actual).to.eql(expected);",
+                  "    } else {",
+                  "        pm.expect(pm.response.text()).to.include(pm.variables.get('documentTestRunId'));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_006_Update - PUT /api/v1/documents/:id - Chỉnh sửa thông tin tài liệu",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{documentTestTitle}}\",\n  \"description\": \"Updated DOC-02 metadata\",\n  \"docType\": \"SLIDE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Updated metadata returned', () => {",
+                  "    pm.expect(data.id).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.description).to.eql('Updated DOC-02 metadata');",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_006_Update_Readback - Read updated metadata",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Persisted document identity and metadata', () => {",
+                  "    pm.expect(data.id).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.title).to.eql(pm.variables.get('documentTestTitle'));",
+                  "    pm.expect(data.author.id).to.eql(pm.environment.get('documentTestUserId'));",
+                  "    pm.expect(data.totalPages).to.eql(Number(pm.variables.get('documentTestExpectedPages') || 4));",
+                  "    pm.expect(data.freePages).to.eql(3);",
+                  "    pm.expect(data.courseId).to.eql(pm.environment.get('documentTestCourseId'));",
+                  "    pm.expect(data.universityId).to.eql(pm.environment.get('documentTestUniversityId'));",
+                  "});",
+                  "pm.test('Update persisted', () => pm.expect(data.description).to.eql('Updated DOC-02 metadata'));",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_008_View - Record a real view",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/view"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_008_View_Readback - Verify view counter",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('View counted', () => pm.expect(data.viewCount).to.be.at.least(1));",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_005_Unauthenticated - Upload requires authentication",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{documentServiceUrl}}/api/v1/documents/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "{{documentTestTitle}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Disposable DOC-02 DOC-03 academic document",
+                  "type": "text"
+                },
+                {
+                  "key": "docType",
+                  "value": "SLIDE",
+                  "type": "text"
+                },
+                {
+                  "key": "academicYear",
+                  "value": "2026",
+                  "type": "text"
+                },
+                {
+                  "key": "semester",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "courseId",
+                  "value": "{{documentTestCourseId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "universityId",
+                  "value": "{{documentTestUniversityId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "unlockPointsRequired",
+                  "value": "10",
+                  "type": "text"
+                },
+                {
+                  "key": "freePages",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "blurLockEnabled",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "{{documentTestPdfPath}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=false', () => pm.expect(res.success).to.eql(false));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -188,242 +1003,144 @@
       "item": [
         {
           "name": "TC_DOC_001_Feed - GET /api/v1/documents - Feed khám phá tài liệu",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "if (res.data && res.data.content && res.data.content.length > 0) {",
-                  "    pm.environment.set(\"docId\", res.data.content[0].id);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents?page=0&size=10",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents"],
-              "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "10" }
-              ]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_002_Document_Detail - GET /api/v1/documents/:id - Chi tiết một tài liệu",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}"]
+            "url": "{{documentServiceUrl}}/api/v1/documents?page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Valid pagination', () => {",
+                  "    pm.expect(data.content).to.be.an('array');",
+                  "    pm.expect(data.pageNumber).to.eql(0);",
+                  "    pm.expect(data.pageSize).to.eql(10);",
+                  "    pm.expect(data.totalElements).to.be.at.least(1);",
+                  "    pm.expect(data.totalPages).to.be.at.least(1);",
+                  "});",
+                  "pm.test('New document appears in feed', () => pm.expect(data.content.map(d => d.id)).to.include(pm.environment.get('documentTestDocId')));",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
+        },
+        {
+          "name": "TC_DOC_001_Filter - Filter by university course year and type",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents?page=0&size=10&universityId={{documentTestUniversityId}}&courseId={{documentTestCourseId}}&academicYear=2026&docType=SLIDE"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Valid pagination', () => {",
+                  "    pm.expect(data.content).to.be.an('array');",
+                  "    pm.expect(data.pageNumber).to.eql(0);",
+                  "    pm.expect(data.pageSize).to.eql(10);",
+                  "    pm.expect(data.totalElements).to.be.at.least(1);",
+                  "    pm.expect(data.totalPages).to.be.at.least(1);",
+                  "});",
+                  "pm.test('Filtered feed includes uploaded document', () => { pm.expect(data.content.map(d => d.id)).to.include(pm.environment.get('documentTestDocId')); data.content.forEach(d => { pm.expect(d.academicYear).to.eql('2026'); pm.expect(d.docType).to.eql('SLIDE'); }); });",
+                  "})();"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "TC_DOC_003_Search - GET /api/v1/documents/search - Tìm kiếm tài liệu theo từ khóa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/search?q={{documentTestRunId}}&page=0&size=10"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Search returns content array\", function () { pm.expect(res.data.content).to.be.an('array'); });"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Valid pagination', () => {",
+                  "    pm.expect(data.content).to.be.an('array');",
+                  "    pm.expect(data.pageNumber).to.eql(0);",
+                  "    pm.expect(data.pageSize).to.eql(10);",
+                  "    pm.expect(data.totalElements).to.be.at.least(1);",
+                  "    pm.expect(data.totalPages).to.be.at.least(1);",
+                  "});",
+                  "pm.test('Search finds only this run document', () => { pm.expect(data.content).to.have.lengthOf(1); pm.expect(data.content[0].id).to.eql(pm.environment.get('documentTestDocId')); });",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/search?q=giao+trinh",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "search"],
-              "query": [{ "key": "q", "value": "giao+trinh" }]
-            }
-          }
+          ]
         },
         {
           "name": "TC_DOC_004_Trending - GET /api/v1/documents/trending - Danh sách tài liệu hot / xu hướng",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Trending returns array\", function () { pm.expect(res.data).to.be.an('array'); });"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
           "request": {
             "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/trending?limit=10",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "trending"],
-              "query": [{ "key": "limit", "value": "10" }]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "3. Document Management & Preview",
-      "item": [
-        {
-          "name": "TC_DOC_005_Upload - POST /api/v1/documents/upload - Đăng tải tài liệu PDF lên IPFS",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 201 or 400\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
-                  "});",
-                  "var res = pm.response.json();",
-                  "if (res.data && res.data.id) { pm.environment.set(\"docId\", res.data.id); }"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                { "key": "title", "value": "Giáo trình Cấu trúc dữ liệu và giải thuật", "type": "text" },
-                { "key": "description", "value": "Tài liệu môn CTDL và Giải thuật chuẩn", "type": "text" },
-                { "key": "unlockPointsRequired", "value": "10", "type": "text" },
-                { "key": "file", "type": "file", "src": [] }
-              ]
-            },
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/upload",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "upload"]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_006_Update - PUT /api/v1/documents/:id - Chỉnh sửa thông tin tài liệu",
+            "url": "{{documentServiceUrl}}/api/v1/documents/trending?limit=10"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200, 403 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 403, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Trending has at most ten valid documents', () => { pm.expect(data).to.be.an('array'); pm.expect(data.length).to.be.at.most(10); data.forEach(d => pm.expect(d.id).to.be.a('string')); });",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "PUT",
-            "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Giáo trình Cấu trúc dữ liệu đã cập nhật\",\n  \"description\": \"Phiên bản bổ sung bài tập\"\n}"
-            },
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}"]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_007_Delete - DELETE /api/v1/documents/:id - Xóa tài liệu",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200, 403 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 403, 404]);",
-                  "});",
-                  "pm.environment.set(\"docId\", \"77777777-7777-7777-7777-000000000002\");",
-                  "pm.variables.set(\"docId\", \"77777777-7777-7777-7777-000000000002\");"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "DELETE",
-            "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
-            ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}"]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_008_Preview - GET /api/v1/documents/:id/preview - Xem trước 3 trang đầu tài liệu",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/preview",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "preview"]
-            }
-          }
+          ]
         }
       ]
     },
@@ -432,156 +1149,484 @@
       "item": [
         {
           "name": "TC_DOC_009_Like - POST /api/v1/documents/:id/like - Thả tim / Bỏ thích tài liệu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/like"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('First like is true', () => pm.expect(data.liked).to.eql(true));",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
-            ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/like",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "like"]
-            }
-          }
+          ]
         },
         {
           "name": "TC_DOC_010_Likes_List - GET /api/v1/documents/:id/likes - Danh sách người dùng đã thích",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
           "request": {
             "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/likes",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "likes"]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_011_Comment - POST /api/v1/documents/:id/comments - Viết bình luận cho tài liệu",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/likes"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([201, 404]);",
-                  "});",
-                  "var res = pm.response.json();",
-                  "if (res.data && res.data.id) { pm.environment.set(\"commentId\", res.data.id); }"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Real author appears in likes', () => { pm.expect(data).to.have.lengthOf(1); pm.expect(data[0].id).to.eql(pm.environment.get('documentTestUserId')); pm.expect(data[0].username).to.be.a('string').and.not.empty; });",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_009_Like_Readback - Read back interaction counters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.likeCount).to.eql(1);});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_009_Unlike - Toggle unlike",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/like"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Unlike is false', () => pm.expect(data.liked).to.eql(false));",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_009_Unlike_Readback - Read back interaction counters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.likeCount).to.eql(0);});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_011_Empty_Comment - Reject blank comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/comments",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"content\": \"Tài liệu rất chi tiết và dễ hiểu!\",\n  \"pageNumber\": 1\n}"
-            },
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/comments",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "comments"]
+              "raw": "{\n  \"content\": \"   \",\n  \"pageNumber\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=false', () => pm.expect(res.success).to.eql(false));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_011_Comment - POST /api/v1/documents/:id/comments - Viết bình luận cho tài liệu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"DOC-03 comment {{documentTestRunId}}\",\n  \"pageNumber\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "if (pm.response.code === 201 && data && data.id) pm.environment.set('documentTestCommentId', data.id);",
+                  "pm.test('Page-pinned comment persisted', () => {",
+                  "    pm.expect(data.documentId).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.content).to.eql('DOC-03 comment ' + pm.variables.get('documentTestRunId'));",
+                  "    pm.expect(data.pageNumber).to.eql(2);",
+                  "    pm.expect(data.parentId).to.be.null;",
+                  "    pm.expect(data.author.id).to.eql(pm.environment.get('documentTestUserId'));",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_029_Reply_Comment - POST /api/v1/documents/:id/comments - Trả lời bình luận lồng nhau (parentId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"DOC-03 reply\",\n  \"pageNumber\": 2,\n  \"parentId\": \"{{documentTestCommentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "if (pm.response.code === 201 && data && data.id) pm.environment.set('documentTestReplyId', data.id);",
+                  "pm.test('Reply links to this run comment', () => {",
+                  "    pm.expect(data.parentId).to.eql(pm.environment.get('documentTestCommentId'));",
+                  "    pm.expect(data.documentId).to.eql(pm.environment.get('documentTestDocId'));",
+                  "    pm.expect(data.pageNumber).to.eql(2);",
+                  "    pm.expect(data.content).to.eql('DOC-03 reply');",
+                  "});",
+                  "})();"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "TC_DOC_012_Comments_List - GET /api/v1/documents/:id/comments - Danh sách bình luận",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/comments?page=0&size=20"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Comment tree contains parent and reply with real authors', () => {",
+                  "    pm.expect(data.content).to.have.lengthOf(1);",
+                  "    const parent = data.content[0];",
+                  "    pm.expect(parent.id).to.eql(pm.environment.get('documentTestCommentId'));",
+                  "    pm.expect(parent.pageNumber).to.eql(2);",
+                  "    pm.expect(parent.author.id).to.eql(pm.environment.get('documentTestUserId'));",
+                  "    pm.expect(parent.replies).to.have.lengthOf(1);",
+                  "    pm.expect(parent.replies[0].id).to.eql(pm.environment.get('documentTestReplyId'));",
+                  "    pm.expect(parent.replies[0].parentId).to.eql(parent.id);",
+                  "});",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_011_Comment_Readback - Read back interaction counters",
           "request": {
             "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/comments?page=0&size=20",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "comments"],
-              "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "20" }
-              ]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.commentCount).to.eql(2);});",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
         },
         {
           "name": "TC_DOC_013_Delete_Comment - DELETE /api/v1/documents/comments/:commentId - Xóa bình luận cá nhân",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "if (!pm.variables.get(\"commentId\") || pm.variables.get(\"commentId\") === \"\") {",
-                  "    pm.variables.set(\"commentId\", \"00000000-0000-0000-0000-000000000000\");",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200, 403 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 403, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
           "request": {
             "method": "DELETE",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/comments/{{commentId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "comments", "{{commentId}}"]
+            "url": "{{documentServiceUrl}}/api/v1/documents/comments/{{documentTestCommentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
+        },
+        {
+          "name": "TC_DOC_013_Delete_Readback - Verify comment and reply cascade deletion",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/comments?page=0&size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Comment tree is empty after cascade delete', () => { pm.expect(data.content).to.be.an('array').that.is.empty; pm.expect(data.totalElements).to.eql(0); });",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_013_Counter_Readback - Read back interaction counters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.commentCount).to.eql(0);});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_013_Deleted_Reply - Deleted reply is absent",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/comments/{{documentTestReplyId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=false', () => pm.expect(res.success).to.eql(false));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -590,88 +1635,213 @@
       "item": [
         {
           "name": "TC_DOC_014_Bookmark - POST /api/v1/documents/:id/bookmark - Lưu tài liệu vào bookmark",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/bookmark",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "bookmark"]
-            }
-          }
-        },
-        {
-          "name": "TC_DOC_015_Unbookmark - DELETE /api/v1/documents/:id/bookmark - Bỏ lưu tài liệu khỏi bookmark",
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/bookmark?collectionName=PostmanDOC"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Bookmark created', () => pm.expect(data.bookmarked).to.eql(true));",
+                  "})();"
+                ]
               }
             }
-          ],
-          "request": {
-            "method": "DELETE",
-            "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
-            ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/bookmark",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "bookmark"]
-            }
-          }
+          ]
         },
         {
           "name": "TC_DOC_016_My_Bookmarks - GET /api/v1/documents/bookmarks/me - Danh sách bookmark của tôi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/bookmarks/me?page=0&size=10"
+          },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-                  "var res = pm.response.json();",
-                  "pm.test(\"Response has success true\", function () { pm.expect(res.success).to.eql(true); });"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Studylist contains this run document', () => { pm.expect(data.content.map(d => d.id)).to.include(pm.environment.get('documentTestDocId')); });",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_016_Bookmarked_Alias - Studylist URL alias",
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/bookmarks/me?page=0&size=10",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "bookmarks", "me"],
-              "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "10" }
-              ]
+            "url": "{{documentServiceUrl}}/api/v1/documents/bookmarked/me?page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Studylist contains this run document', () => { pm.expect(data.content.map(d => d.id)).to.include(pm.environment.get('documentTestDocId')); });",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
+        },
+        {
+          "name": "TC_DOC_014_Bookmark_Readback - Read back interaction counters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.bookmarkCount).to.eql(1);});",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_015_Unbookmark - DELETE /api/v1/documents/:id/bookmark - Bỏ lưu tài liệu khỏi bookmark",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}/bookmark"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_015_Unbookmark_Readback - Verify studylist removal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/bookmarks/me?page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Document removed from studylist', () => pm.expect(data.content.map(d => d.id)).not.to.include(pm.environment.get('documentTestDocId')));",
+                  "})();"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_DOC_015_Counter_Readback - Read back interaction counters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "pm.test('Counters reflect persisted interactions', () => {pm.expect(data.bookmarkCount).to.eql(0);});",
+                  "})();"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -696,8 +1866,16 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -705,8 +1883,16 @@
             },
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/unlock",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "unlock"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "{{docId}}",
+                "unlock"
+              ]
             }
           }
         },
@@ -728,12 +1914,24 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/unlock-status",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "unlock-status"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "{{docId}}",
+                "unlock-status"
+              ]
             }
           }
         },
@@ -755,17 +1953,47 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/unlocked/me?page=0&size=10",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "unlocked", "me"],
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "unlocked",
+                "me"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "10" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
               ]
             }
+          }
+        }
+      ],
+      "description": "Outside DOC-02/DOC-03. Preserved legacy cases; not validated by the local DOC runner.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get('runLegacyDocumentCases') !== 'true') pm.execution.skipRequest();"
+            ]
           }
         }
       ]
@@ -792,15 +2020,31 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/notifications?page=0&size=20",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "notifications"],
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "20" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
               ]
             }
           }
@@ -823,12 +2067,23 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/notifications/unread-count",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "notifications", "unread-count"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "unread-count"
+              ]
             }
           }
         },
@@ -861,12 +2116,24 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/notifications/{{notificationId}}/read",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "notifications", "{{notificationId}}", "read"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{notificationId}}",
+                "read"
+              ]
             }
           }
         },
@@ -886,12 +2153,23 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/notifications/read-all",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "notifications", "read-all"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "read-all"
+              ]
             }
           }
         },
@@ -924,12 +2202,23 @@
           "request": {
             "method": "DELETE",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/notifications/{{notificationId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "notifications", "{{notificationId}}"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{notificationId}}"
+              ]
             }
           }
         },
@@ -951,8 +2240,16 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -960,8 +2257,16 @@
             },
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/report",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "report"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "{{docId}}",
+                "report"
+              ]
             }
           }
         },
@@ -995,13 +2300,28 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/reports",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "reports"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "reports"
+              ]
             }
           }
         },
@@ -1040,9 +2360,21 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1050,8 +2382,17 @@
             },
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/documents/{{docId}}/moderate",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "documents", "{{docId}}", "moderate"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents",
+                "{{docId}}",
+                "moderate"
+              ]
             }
           }
         },
@@ -1090,9 +2431,21 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1100,8 +2453,17 @@
             },
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/documents/{{docId}}/moderate",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "documents", "{{docId}}", "moderate"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents",
+                "{{docId}}",
+                "moderate"
+              ]
             }
           }
         },
@@ -1140,18 +2502,45 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/documents?page=0&size=10&search=&status=ALL",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "documents"],
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "10" },
-                { "key": "search", "value": "" },
-                { "key": "status", "value": "ALL" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                },
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "status",
+                  "value": "ALL"
+                }
               ]
             }
           }
@@ -1191,13 +2580,29 @@
           "request": {
             "method": "DELETE",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/documents/{{docId}}",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "documents", "{{docId}}"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents",
+                "{{docId}}"
+              ]
             }
           }
         },
@@ -1228,13 +2633,29 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testAdminId}}", "type": "text" },
-              { "key": "X-User-Role", "value": "ADMIN", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testAdminId}}",
+                "type": "text"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/admin/documents/stats",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "admin", "documents", "stats"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents",
+                "stats"
+              ]
             }
           }
         },
@@ -1264,8 +2685,16 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1273,8 +2702,16 @@
             },
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/rating",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "rating"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "{{docId}}",
+                "rating"
+              ]
             }
           }
         },
@@ -1303,12 +2740,24 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/rating",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "rating"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "{{docId}}",
+                "rating"
+              ]
             }
           }
         },
@@ -1341,57 +2790,131 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" }
+              {
+                "key": "X-User-Id",
+                "value": "{{testUserId}}",
+                "type": "text"
+              }
             ],
             "url": {
               "raw": "{{documentServiceUrl}}/api/v1/documents/comments/{{commentId}}/like",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "comments", "{{commentId}}", "like"]
+              "host": [
+                "{{documentServiceUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                "comments",
+                "{{commentId}}",
+                "like"
+              ]
             }
           }
-        },
+        }
+      ],
+      "description": "Outside DOC-02/DOC-03. Preserved legacy cases; not validated by the local DOC runner.",
+      "event": [
         {
-          "name": "TC_DOC_029_Reply_Comment - POST /api/v1/documents/:id/comments - Trả lời bình luận lồng nhau (parentId)",
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get('runLegacyDocumentCases') !== 'true') pm.execution.skipRequest();"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Test Data Cleanup",
+      "item": [
+        {
+          "name": "TC_DOC_007_Delete - DELETE /api/v1/documents/:id - Xóa tài liệu",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
+            ],
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
           "event": [
             {
               "listen": "prerequest",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "if (!pm.variables.get(\"commentId\") || pm.variables.get(\"commentId\") === \"\") {",
-                  "    pm.variables.set(\"commentId\", \"00000000-0000-0000-0000-000000000000\");",
-                  "}"
-                ],
-                "type": "text/javascript"
+                  "if (!pm.environment.get('documentTestDocId') || !pm.variables.get('documentTestRunId')) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error('Cleanup requires the document created by this run');",
+                  "}",
+                  "pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}'),",
+                  "    method: 'GET',",
+                  "    header: { Authorization: 'Bearer ' + pm.environment.get('documentTestToken') }",
+                  "}, function (error, response) {",
+                  "    let data;",
+                  "    try { data = response && response.json().data; } catch (_) {}",
+                  "    if (error || !response || response.code !== 200 || !data ||",
+                  "        data.id !== pm.environment.get('documentTestDocId') ||",
+                  "        !data.author || data.author.id !== pm.environment.get('documentTestUserId') ||",
+                  "        data.title !== pm.variables.get('documentTestTitle')) {",
+                  "        pm.execution.skipRequest();",
+                  "        throw new Error('Refusing cleanup: current document ownership/title did not match this run');",
+                  "    }",
+                  "});"
+                ]
               }
             },
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200, 201 or 404\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 404]);",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "(() => {",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=true', () => pm.expect(res.success).to.eql(true));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "TC_DOC_007_Delete_Readback - Verify document is absent",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{testUserId}}", "type": "text" },
-              { "key": "Content-Type", "value": "application/json", "type": "text" }
+              {
+                "key": "Authorization",
+                "value": "Bearer {{documentTestToken}}"
+              }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"content\": \"Cảm ơn chia sẻ hữu ích của bạn!\",\n  \"parentId\": \"{{commentId}}\"\n}"
-            },
-            "url": {
-              "raw": "{{documentServiceUrl}}/api/v1/documents/{{docId}}/comments",
-              "host": ["{{documentServiceUrl}}"],
-              "path": ["api", "v1", "documents", "{{docId}}", "comments"]
+            "url": "{{documentServiceUrl}}/api/v1/documents/{{documentTestDocId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "const res = pm.response.json();",
+                  "pm.test('API success=false', () => pm.expect(res.success).to.eql(false));",
+                  "const data = res.data;",
+                  "",
+                  "})();"
+                ]
+              }
             }
-          }
+          ]
         }
       ]
     }
