@@ -49,3 +49,7 @@ services/recommendation-service/models/*
 *.pt
 phobert_comment_model.zip
 
+
+# Allure local reports
+allure-results/
+allure-report/
