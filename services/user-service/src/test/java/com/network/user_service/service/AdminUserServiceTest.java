@@ -279,7 +279,7 @@ class AdminUserServiceTest {
         when(userRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pagedUsers);
 
         UUID uniId = UUID.randomUUID();
-        adminUserService.getUsers(-5, 500, "  scholar  ", " user ", " active ", uniId);
+        adminUserService.getUsers(-5, 500, "  scholar  ", " user ", " active ", "  ftu  ", uniId);
 
         org.mockito.ArgumentCaptor<Specification<User>> specCaptor = org.mockito.ArgumentCaptor.forClass(Specification.class);
         org.mockito.ArgumentCaptor<Pageable> pageableCaptor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
@@ -300,6 +300,7 @@ class AdminUserServiceTest {
         lenient().when(cb.lower(any())).thenReturn(strExpr);
         lenient().when(cb.upper(any())).thenReturn(strExpr);
         lenient().when(cb.like(any(), anyString())).thenReturn(pred);
+        lenient().when(cb.or(any(jakarta.persistence.criteria.Expression.class), any(jakarta.persistence.criteria.Expression.class))).thenReturn(pred);
         lenient().when(cb.or(any(), any(), any())).thenReturn(pred);
         lenient().when(cb.equal(any(), any())).thenReturn(pred);
         lenient().when(cb.and(any(jakarta.persistence.criteria.Predicate[].class))).thenReturn(pred);
@@ -324,7 +325,7 @@ class AdminUserServiceTest {
         when(userRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(bareUser)));
 
-        Page<AdminUserResponse> res = adminUserService.getUsers(0, 0, "  ", "", null, null);
+        Page<AdminUserResponse> res = adminUserService.getUsers(0, 0, "  ", "", null, "  ", null);
         assertThat(res.getContent().get(0).getUniversityName()).isNull();
         assertThat(res.getContent().get(0).getTotalUploads()).isEqualTo(0);
         assertThat(res.getContent().get(0).getReputationPoints()).isEqualTo(0);
