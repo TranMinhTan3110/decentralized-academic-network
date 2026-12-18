@@ -6,6 +6,7 @@ import com.network.user_service.dto.response.AdminUserResponse;
 import com.network.user_service.dto.response.AdminUserStatsResponse;
 import com.network.user_service.entity.University;
 import com.network.user_service.entity.User;
+import com.network.user_service.event.NotificationEventPublisher;
 import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.ResourceNotFoundException;
 import com.network.user_service.repository.UserRepository;
@@ -38,6 +39,9 @@ class AdminUserServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private NotificationEventPublisher notificationEventPublisher;
 
     @InjectMocks
     private AdminUserServiceImpl adminUserService;
@@ -93,7 +97,7 @@ class AdminUserServiceTest {
         Page<User> pagedUsers = new PageImpl<>(List.of(normalUser));
         when(userRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pagedUsers);
 
-        Page<AdminUserResponse> result = adminUserService.getUsers(0, 20, "scholar", "USER", "ACTIVE", null);
+        Page<AdminUserResponse> result = adminUserService.getUsers(0, 20, "scholar", "USER", "ACTIVE", null, null);
 
         assertThat(result).isNotNull();
         assertThat(result.getContent()).hasSize(1);
@@ -146,6 +150,14 @@ class AdminUserServiceTest {
         assertThat(response).isNotNull();
         assertThat(response.getStatus()).isEqualTo("BANNED");
         verify(userRepository, times(1)).save(normalUser);
+        verify(notificationEventPublisher).publishNotification(
+                eq(normalUserId),
+                eq(adminId),
+                isNull(),
+                eq("ACCOUNT_BANNED"),
+                eq("Tài khoản đã bị khóa"),
+                contains("Spam tài liệu sai lệch")
+        );
     }
 
     @Test
@@ -168,6 +180,26 @@ class AdminUserServiceTest {
                 });
 
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    @DisplayName("Mở khóa tài khoản không phát thông báo bị khóa")
+    void updateUserStatus_Unban_DoesNotPublishBanNotification() {
+        normalUser.setStatus("BANNED");
+        UpdateUserStatusRequest request = UpdateUserStatusRequest.builder()
+                .status("ACTIVE")
+                .reason("Mở khóa sau khi xem xét")
+                .build();
+
+        when(userRepository.findById(normalUserId)).thenReturn(Optional.of(normalUser));
+        when(userRepository.findByEmail("admin@dedocu.com")).thenReturn(Optional.of(adminUser));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminUserResponse response = adminUserService.updateUserStatus(normalUserId, request, "admin@dedocu.com");
+
+        assertThat(response.getStatus()).isEqualTo("ACTIVE");
+        verify(notificationEventPublisher, never())
+                .publishNotification(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -247,7 +279,7 @@ class AdminUserServiceTest {
         when(userRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pagedUsers);
 
         UUID uniId = UUID.randomUUID();
-        adminUserService.getUsers(-5, 500, "  scholar  ", " user ", " active ", uniId);
+        adminUserService.getUsers(-5, 500, "  scholar  ", " user ", " active ", "  ftu  ", uniId);
 
         org.mockito.ArgumentCaptor<Specification<User>> specCaptor = org.mockito.ArgumentCaptor.forClass(Specification.class);
         org.mockito.ArgumentCaptor<Pageable> pageableCaptor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
@@ -268,6 +300,7 @@ class AdminUserServiceTest {
         lenient().when(cb.lower(any())).thenReturn(strExpr);
         lenient().when(cb.upper(any())).thenReturn(strExpr);
         lenient().when(cb.like(any(), anyString())).thenReturn(pred);
+        lenient().when(cb.or(any(jakarta.persistence.criteria.Expression.class), any(jakarta.persistence.criteria.Expression.class))).thenReturn(pred);
         lenient().when(cb.or(any(), any(), any())).thenReturn(pred);
         lenient().when(cb.equal(any(), any())).thenReturn(pred);
         lenient().when(cb.and(any(jakarta.persistence.criteria.Predicate[].class))).thenReturn(pred);
@@ -292,7 +325,7 @@ class AdminUserServiceTest {
         when(userRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(bareUser)));
 
-        Page<AdminUserResponse> res = adminUserService.getUsers(0, 0, "  ", "", null, null);
+        Page<AdminUserResponse> res = adminUserService.getUsers(0, 0, "  ", "", null, "  ", null);
         assertThat(res.getContent().get(0).getUniversityName()).isNull();
         assertThat(res.getContent().get(0).getTotalUploads()).isEqualTo(0);
         assertThat(res.getContent().get(0).getReputationPoints()).isEqualTo(0);

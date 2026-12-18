@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminUsersPage } from '../../pages/admin/AdminUsersPage/AdminUsersPage';
+import { adminUserService } from '../../services/adminUserService';
 import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({
@@ -15,6 +16,7 @@ vi.mock('sonner', () => ({
 
 describe('AdminUsersPage Component Unit Tests', () => {
     beforeEach(() => {
+        vi.restoreAllMocks();
         vi.clearAllMocks();
     });
 
@@ -340,5 +342,67 @@ describe('AdminUsersPage Component Unit Tests', () => {
         const pageSizeSelect = screen.getByRole('combobox', { name: /số người dùng mỗi trang/i });
         await user.selectOptions(pageSizeSelect, '20');
         expect(pageSizeSelect).toHaveValue('20');
+    });
+
+    it('sends the selected school to the API and returns to page 1', async () => {
+        const getUsersSpy = vi.spyOn(adminUserService, 'getUsers').mockResolvedValue({
+            content: [],
+            pageNumber: 0,
+            pageSize: 10,
+            totalElements: 0,
+            totalPages: 0,
+            last: true,
+        });
+        const user = userEvent.setup();
+        render(
+            <MemoryRouter>
+                <AdminUsersPage />
+            </MemoryRouter>
+        );
+
+        await user.selectOptions(screen.getByRole('combobox', { name: /lọc theo trường/i }), 'FTU');
+
+        await waitFor(() =>
+            expect(getUsersSpy).toHaveBeenLastCalledWith(
+                expect.objectContaining({ university: 'FTU', page: 0 })
+            )
+        );
+    });
+
+    it('shows the single filtered user on page 1 without an empty extra page', async () => {
+        vi.spyOn(adminUserService, 'getUsers').mockResolvedValue({
+            content: [
+                {
+                    id: 'u-duc-minh',
+                    fullName: 'Đức Minh',
+                    username: 'ducminh',
+                    email: 'ducminh@ftu.edu.vn',
+                    role: 'USER',
+                    status: 'ACTIVE',
+                    universityName: 'Trường Đại học Ngoại thương',
+                    major: 'Kinh doanh Quốc tế',
+                    reputationPoints: 64,
+                    scholarTitle: 'Chuyên gia',
+                    totalUploads: 4,
+                    createdAt: '2026-11-17T00:00:00Z',
+                },
+            ],
+            pageNumber: 0,
+            pageSize: 10,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+        });
+
+        render(
+            <MemoryRouter>
+                <AdminUsersPage />
+            </MemoryRouter>
+        );
+
+        const table = screen.getByRole('table');
+        await waitFor(() => expect(within(table).getByText('Đức Minh')).toBeInTheDocument());
+        expect(screen.getByText(/trong tổng số/i)).toHaveTextContent('1');
+        expect(screen.queryByRole('button', { name: '2' })).not.toBeInTheDocument();
     });
 });

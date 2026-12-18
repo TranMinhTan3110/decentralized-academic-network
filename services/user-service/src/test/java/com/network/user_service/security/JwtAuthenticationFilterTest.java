@@ -1,5 +1,7 @@
 package com.network.user_service.security;
 
+import com.network.user_service.entity.User;
+import com.network.user_service.repository.UserRepository;
 import com.network.user_service.service.JwtService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -25,6 +28,9 @@ class JwtAuthenticationFilterTest {
 
     @Mock
     private JwtService jwtService;
+
+    @Mock
+    private UserRepository userRepository;
 
     @Mock
     private HttpServletRequest request;
@@ -152,5 +158,25 @@ class JwtAuthenticationFilterTest {
         jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isSameAs(existingAuth);
+    }
+
+    @Test
+    @DisplayName("Từ chối xác thực khi tài khoản đã bị khóa (BANNED)")
+    void doFilter_ShouldNotAuthenticate_WhenUserIsBanned() throws ServletException, IOException {
+        String token = "valid.banned.token";
+        User bannedUser = User.builder()
+                .email("banned@dedocu.vn")
+                .status("BANNED")
+                .build();
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(jwtService.isTokenValid(token)).thenReturn(true);
+        when(jwtService.extractEmail(token)).thenReturn("banned@dedocu.vn");
+        when(jwtService.extractRole(token)).thenReturn("USER");
+        when(userRepository.findByEmail("banned@dedocu.vn")).thenReturn(Optional.of(bannedUser));
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 }

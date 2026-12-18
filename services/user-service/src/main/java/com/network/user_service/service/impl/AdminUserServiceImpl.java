@@ -5,6 +5,7 @@ import com.network.user_service.dto.request.UpdateUserStatusRequest;
 import com.network.user_service.dto.response.AdminUserResponse;
 import com.network.user_service.dto.response.AdminUserStatsResponse;
 import com.network.user_service.entity.User;
+import com.network.user_service.event.NotificationEventPublisher;
 import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.ResourceNotFoundException;
 import com.network.user_service.repository.UserRepository;
@@ -33,14 +34,16 @@ public class AdminUserServiceImpl implements AdminUserService {
     private static final Logger log = LoggerFactory.getLogger(AdminUserServiceImpl.class);
 
     private final UserRepository userRepository;
+    private final NotificationEventPublisher notificationEventPublisher;
 
-    public AdminUserServiceImpl(UserRepository userRepository) {
+    public AdminUserServiceImpl(UserRepository userRepository, NotificationEventPublisher notificationEventPublisher) {
         this.userRepository = userRepository;
+        this.notificationEventPublisher = notificationEventPublisher;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, UUID universityId) {
+    public Page<AdminUserResponse> getUsers(int page, int size, String search, String role, String status, String university, UUID universityId) {
         int sanitizedSize = Math.min(Math.max(size, 1), 100);
         int sanitizedPage = Math.max(page, 0);
         Pageable pageable = PageRequest.of(sanitizedPage, sanitizedSize, Sort.by(Sort.Direction.DESC, "createdAt"));
@@ -66,6 +69,14 @@ public class AdminUserServiceImpl implements AdminUserService {
 
             if (universityId != null) {
                 predicates.add(cb.equal(root.get("university").get("id"), universityId));
+            }
+            if (university != null && !university.isBlank()) {
+                String universityCode = university.trim().toUpperCase();
+                String universityName = "%" + university.trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.equal(cb.upper(root.get("university").get("code")), universityCode),
+                        cb.like(cb.lower(root.get("university").get("name")), universityName)
+                ));
             }
 
             if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class) {
@@ -106,6 +117,20 @@ public class AdminUserServiceImpl implements AdminUserService {
 
         targetUser.setStatus(newStatus);
         User savedUser = userRepository.save(targetUser);
+
+        if ("BANNED".equals(newStatus)) {
+            String reason = request.getReason() != null && !request.getReason().isBlank()
+                    ? request.getReason().trim()
+                    : "Vi phạm quy định cộng đồng";
+            notificationEventPublisher.publishNotification(
+                    targetUserId,
+                    currentAdmin.getId(),
+                    null,
+                    "ACCOUNT_BANNED",
+                    "Tài khoản đã bị khóa",
+                    "Tài khoản của bạn đã bị khóa bởi quản trị viên. Lý do: " + reason
+            );
+        }
 
         log.info("Admin [{}] updated status of user [{}] to [{}]. Reason: {}",
                 currentAdminEmail, targetUserId, newStatus, request.getReason());

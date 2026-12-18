@@ -23,6 +23,7 @@ import type { NotificationDto } from '../../types';
 
 export interface NotificationPopoverProps {
   isAuthenticated?: boolean;
+  onAccountBanned?: () => void;
 }
 
 type NotificationFilterTab = 'ALL' | 'UNREAD' | 'INTERACTION' | 'ACADEMIC';
@@ -61,7 +62,7 @@ export function formatRelativeTime(dateStr?: string): string {
   return date.toLocaleDateString('vi-VN');
 }
 
-export function NotificationPopover({ isAuthenticated = false }: NotificationPopoverProps) {
+export function NotificationPopover({ isAuthenticated = false, onAccountBanned }: NotificationPopoverProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NotificationFilterTab>('ALL');
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -94,6 +95,14 @@ export function NotificationPopover({ isAuthenticated = false }: NotificationPop
     const unsubscribe =
       typeof notificationService.subscribeToStream === 'function'
         ? notificationService.subscribeToStream((incoming) => {
+            const incomingType = (incoming.notificationType || incoming.type || '').toUpperCase();
+            if (incomingType === 'ACCOUNT_BANNED') {
+              toast.error(incoming.title || 'Tài khoản đã bị khóa', {
+                description: incoming.content || incoming.message,
+              });
+              onAccountBanned?.();
+              return;
+            }
             setNotifications((prev) => {
               if (prev.some((n) => n.id === incoming.id)) {
                 return prev;

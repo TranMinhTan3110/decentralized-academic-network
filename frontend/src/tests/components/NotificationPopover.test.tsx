@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { NotificationPopover } from '../../components/notifications/NotificationPopover';
 import { notificationService } from '../../services/notificationService';
@@ -7,6 +7,38 @@ import { notificationService } from '../../services/notificationService';
 describe('NotificationPopover Component Unit Tests', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('logs the user out when an ACCOUNT_BANNED event arrives', async () => {
+    let streamHandler: ((notification: any) => void) | undefined;
+    const onAccountBanned = vi.fn();
+
+    vi.spyOn(notificationService, 'getUnreadCount').mockResolvedValue(0);
+    vi.spyOn(notificationService, 'subscribeToStream').mockImplementation((callback) => {
+      streamHandler = callback as (notification: any) => void;
+      return () => {};
+    });
+
+    render(
+      <MemoryRouter>
+        <NotificationPopover isAuthenticated={true} onAccountBanned={onAccountBanned} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(streamHandler).toBeTruthy());
+
+    act(() => {
+      streamHandler?.({
+        id: 'n-ban',
+        notificationType: 'ACCOUNT_BANNED',
+        title: 'Tài khoản đã bị khóa',
+        content: 'Tài khoản của bạn đã bị khóa bởi quản trị viên.',
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      });
+    });
+
+    expect(onAccountBanned).toHaveBeenCalledTimes(1);
   });
 
   it('displays unread badge count when user is authenticated', async () => {

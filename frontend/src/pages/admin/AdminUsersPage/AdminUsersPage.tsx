@@ -194,6 +194,7 @@ export function AdminUsersPage() {
                 search: searchQuery.trim() || undefined,
                 role: selectedRole !== 'ALL' ? selectedRole : undefined,
                 status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
+                university: selectedSchool !== 'ALL' ? selectedSchool : undefined,
             });
 
             if (data?.content) {
@@ -210,7 +211,7 @@ export function AdminUsersPage() {
             setIsLoading(false);
             setIsRefreshing(false);
         }
-    }, [currentPage, pageSize, searchQuery, selectedRole, selectedStatus]);
+    }, [currentPage, pageSize, searchQuery, selectedRole, selectedStatus, selectedSchool]);
 
     useEffect(() => {
         loadUsers();

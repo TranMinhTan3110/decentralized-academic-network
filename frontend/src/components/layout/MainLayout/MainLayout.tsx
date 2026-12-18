@@ -114,6 +114,11 @@ export function MainLayout({
         navigate(`/explore?q=${encodeURIComponent(cleaned)}`);
     };
 
+    const handleAccountBanned = () => {
+        auth.logout();
+        navigate('/login', { replace: true });
+    };
+
     const handleQueryChange = (value: string) => {
         setQuery(value);
         setSearchSuggestions([]);
@@ -209,6 +214,7 @@ export function MainLayout({
                     currentUser={currentUser}
                     isAuthenticated={isAuthenticated}
                     onLogout={onLogout}
+                    onAccountBanned={handleAccountBanned}
                 />
 
                 <main

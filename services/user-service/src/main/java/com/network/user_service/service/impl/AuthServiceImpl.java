@@ -12,9 +12,11 @@ import com.network.user_service.dto.response.UserResponse;
 import com.network.user_service.entity.University;
 import com.network.user_service.entity.User;
 import com.network.user_service.entity.UserVerificationCode;
+import com.network.user_service.exception.AppException;
 import com.network.user_service.exception.DuplicateResourceException;
 import com.network.user_service.exception.InvalidCredentialsException;
 import com.network.user_service.exception.ResourceNotFoundException;
+import org.springframework.http.HttpStatus;
 import com.network.user_service.repository.UniversityRepository;
 import com.network.user_service.repository.UserRepository;
 import com.network.user_service.repository.UserVerificationCodeRepository;
@@ -96,6 +98,9 @@ public class AuthServiceImpl implements AuthService {
 
         if (existingEmailUser.isPresent()) {
             user = existingEmailUser.get();
+            if ("BANNED".equalsIgnoreCase(user.getStatus())) {
+                throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+            }
             if (Boolean.TRUE.equals(user.getIsVerified())) {
                 throw new DuplicateResourceException("Email đã được sử dụng trong hệ thống");
             }
@@ -161,6 +166,14 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new InvalidCredentialsException("Tài khoản không tồn tại trong hệ thống"));
 
+        if ("DELETED".equalsIgnoreCase(user.getStatus())) {
+            throw new InvalidCredentialsException("Tài khoản này đã bị xóa hoặc không còn tồn tại");
+        }
+
+        if ("BANNED".equalsIgnoreCase(user.getStatus())) {
+            throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+        }
+
         UserVerificationCode verificationCode = verificationCodeRepository
                 .findTopByUserAndCodeAndTypeAndIsUsedFalseOrderByCreatedAtDesc(user, request.getCode().trim(), "ACCOUNT_ACTIVATION")
                 .orElseThrow(() -> new InvalidCredentialsException("Mã OTP không chính xác hoặc đã được sử dụng"));
@@ -199,8 +212,12 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidCredentialsException("Email hoặc mật khẩu không chính xác");
         }
 
-        if ("DELETED".equals(user.getStatus())) {
+        if ("DELETED".equalsIgnoreCase(user.getStatus())) {
             throw new InvalidCredentialsException("Tài khoản này đã bị xóa hoặc không còn tồn tại");
+        }
+
+        if ("BANNED".equalsIgnoreCase(user.getStatus())) {
+            throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
         }
 
         // Kiểm tra xem đã kích hoạt email chưa
@@ -249,6 +266,14 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new InvalidCredentialsException("Tài khoản không tồn tại trong hệ thống"));
 
+        if ("DELETED".equalsIgnoreCase(user.getStatus())) {
+            throw new InvalidCredentialsException("Tài khoản này đã bị xóa hoặc không còn tồn tại");
+        }
+
+        if ("BANNED".equalsIgnoreCase(user.getStatus())) {
+            throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+        }
+
         UserVerificationCode verificationCode = verificationCodeRepository
                 .findTopByUserAndCodeAndTypeAndIsUsedFalseOrderByCreatedAtDesc(user, request.getOtp().trim(), "PASSWORD_RESET")
                 .orElseThrow(() -> new InvalidCredentialsException("Mã OTP không chính xác hoặc đã được sử dụng"));
@@ -273,7 +298,10 @@ public class AuthServiceImpl implements AuthService {
         String email = payload.getEmail().trim().toLowerCase();
 
         User user = userRepository.findByEmail(email).map(existingUser -> {
-            if ("DELETED".equals(existingUser.getStatus())) {
+            if ("BANNED".equalsIgnoreCase(existingUser.getStatus())) {
+                throw new AppException("Tài khoản đã bị khóa bởi quản trị viên", HttpStatus.FORBIDDEN);
+            }
+            if ("DELETED".equalsIgnoreCase(existingUser.getStatus())) {
                 existingUser.setStatus("ACTIVE");
                 existingUser.setUniversity(null);
                 existingUser.setMajor(null);
