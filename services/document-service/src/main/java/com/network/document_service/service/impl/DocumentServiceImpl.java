@@ -357,17 +357,29 @@ public class DocumentServiceImpl implements DocumentService {
                 // Tạo bản PDF xem trước & Thumbnail cho tệp Office (.docx, .xlsx, .pptx) hoặc
                 // Text (.csv, .txt)
                 effectiveFreePages = Math.max(1, Math.min(requestedFreePages, 3));
+                boolean isPptxPrimary = "pptx".equals(finalExtension) || "ppt".equals(finalExtension);
                 try {
+                    if (isPptxPrimary) {
+                        totalPages = Math.max(1, pdfProcessingService.extractPptxSlideCountFast(primaryBytes));
+                    }
+                    int reqUnlockPoints = request.getUnlockPointsRequired() != null
+                            ? Math.max(0, request.getUnlockPointsRequired())
+                            : 10;
+                    boolean willBeBlurLocked = request.getBlurLockEnabled() != null ? request.getBlurLockEnabled()
+                            : (reqUnlockPoints > 0);
+                    // Đối với .pptx/.ppt: khi upload chỉ render tối đa số slide đọc thử (hoặc tối đa 5 slides nếu mở miễn phí)
+                    // để tránh vượt quá 60s timeout của Nginx trên EC2 với các bộ slide nặng 30-100 trang.
+                    int maxUploadRenderPages = isPptxPrimary
+                            ? (willBeBlurLocked ? effectiveFreePages : Math.min(totalPages, 5))
+                            : 0;
                     byte[] fullOfficePdf = pdfProcessingService.generateOfficeOrTextPreviewPdf(
-                            request.getTitle(), finalExtension, primaryBytes, 0);
+                            request.getTitle(), finalExtension, primaryBytes, maxUploadRenderPages);
                     if (fullOfficePdf != null && fullOfficePdf.length > 0) {
-                        totalPages = Math.max(1, pdfProcessingService.extractTotalPages(fullOfficePdf));
-                        int reqUnlockPoints = request.getUnlockPointsRequired() != null
-                                ? Math.max(0, request.getUnlockPointsRequired())
-                                : 10;
-                        boolean willBeBlurLocked = request.getBlurLockEnabled() != null ? request.getBlurLockEnabled()
-                                : (reqUnlockPoints > 0);
-                        byte[] previewPdfBytes = (willBeBlurLocked && totalPages > effectiveFreePages)
+                        int renderedPages = Math.max(1, pdfProcessingService.extractTotalPages(fullOfficePdf));
+                        if (!isPptxPrimary || renderedPages > totalPages) {
+                            totalPages = renderedPages;
+                        }
+                        byte[] previewPdfBytes = (willBeBlurLocked && renderedPages > effectiveFreePages)
                                 ? pdfProcessingService.generatePreviewPdf(fullOfficePdf, effectiveFreePages)
                                 : fullOfficePdf;
                         IpfsUploadResult previewUpload = ipfsStorageService.uploadBytes(

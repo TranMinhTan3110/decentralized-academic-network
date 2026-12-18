@@ -1,11 +1,16 @@
 package com.network.document_service.service;
 
 import com.network.document_service.entity.Notification;
+import com.network.document_service.exception.ForbiddenException;
 import com.network.document_service.repository.NotificationRepository;
 import com.network.document_service.service.impl.NotificationServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -138,5 +143,60 @@ class NotificationServiceTest {
 
         service.createNotification(recipientId, actorId, docId, "DOCUMENT_LIKED", "Title", "Content");
         verify(repo, never()).save(any());
+    }
+
+    @Test
+    void getMyNotificationsPaged_shouldReturnPageResponse() {
+        UUID userId = UUID.randomUUID();
+        Notification n = Notification.builder().id(UUID.randomUUID()).recipientUserId(userId).title("Paged").build();
+        when(repo.findByRecipientUserIdOrderByCreatedAtDesc(eq(userId), any()))
+                .thenReturn(new PageImpl<>(List.of(n), PageRequest.of(0, 10), 1));
+
+        var page = service.getMyNotificationsPaged(userId, PageRequest.of(0, 10));
+        assertEquals(1, page.getTotalElements());
+        assertEquals("Paged", page.getContent().get(0).getTitle());
+    }
+
+    @Test
+    void markAsRead_andDelete_notFound_shouldThrowForbidden() {
+        UUID id = UUID.randomUUID();
+        when(repo.findById(id)).thenReturn(Optional.empty());
+
+        assertThrows(ForbiddenException.class, () -> service.markAsRead(id, UUID.randomUUID()));
+        assertThrows(ForbiddenException.class, () -> service.deleteNotification(id, UUID.randomUUID()));
+    }
+
+    @Test
+    void createNotification_edgeCases_shouldHandleGracefully() throws Exception {
+        // null recipient -> return early
+        service.createNotification(null, UUID.randomUUID(), UUID.randomUUID(), "SYSTEM", "T", "C");
+        verify(repo, never()).save(any());
+
+        // null type -> normalized to SYSTEM (self-allowed)
+        UUID userId = UUID.randomUUID();
+        when(repo.save(any())).thenThrow(new RuntimeException("DB error"));
+        assertDoesNotThrow(() -> service.createNotification(userId, userId, null, null, "T", "C"));
+
+        // DOCUMENT_BOOKMARKED within cooldown
+        UUID actorId = UUID.randomUUID();
+        UUID docId = UUID.randomUUID();
+        when(repo.existsByRecipientUserIdAndActorUserIdAndDocumentIdAndNotificationTypeAndCreatedAtAfter(
+                eq(userId), eq(actorId), eq(docId), eq("DOCUMENT_BOOKMARKED"), any())).thenReturn(true);
+        service.createNotification(userId, actorId, docId, "document_bookmarked", "T", "C");
+        verify(repo, times(1)).save(any()); // only from previous call
+
+        // Emitter that fails on send -> removed cleanly
+        SseEmitter failingEmitter = mock(SseEmitter.class);
+        doThrow(new IOException("broken pipe")).when(failingEmitter).send(any(SseEmitter.SseEventBuilder.class));
+        var field = NotificationServiceImpl.class.getDeclaredField("userEmitters");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var map = (java.util.Map<UUID, java.util.concurrent.CopyOnWriteArrayList<SseEmitter>>) field.get(service);
+        map.computeIfAbsent(userId, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(failingEmitter);
+
+        reset(repo);
+        when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        service.createNotification(userId, actorId, null, "COMMENT", "T", "C");
+        assertFalse(map.containsKey(userId));
     }
 }

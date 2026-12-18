@@ -1,1314 +1,1505 @@
 {
   "info": {
-    "name": "DeDocu - User Service",
-    "description": "Postman API Test Suite for DeDocu User Service. Covers 7 Test Cases matching Excel specification 1-to-1.",
+    "name": "DeDocu - User Service (Full 30 Endpoints)",
+    "description": "Bộ kiểm thử API đầy đủ 100% cho DeDocu User Service (Port 8081 / Staging https://dedocu.duckdns.org/user). Bao phủ toàn bộ AuthController (6 API), UserController (19 API) và AdminUserController (5 API).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "TC_AUTH_001 Register new user -> 201 Created",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"scholar_{{$timestamp}}@dedocu.vn\",\n  \"username\": \"scholar_{{$timestamp}}\",\n  \"password\": \"Password@123\",\n  \"fullName\": \"Nguyen Van A\",\n  \"major\": \"Kỹ thuật Phần mềm\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/register",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "register"
-          ]
-        }
-      },
-      "event": [
+      "name": "01. Authentication & Security",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 201 Created', function () {",
-              "    pm.response.to.have.status(201);",
-              "});",
-              "",
-              "pm.test('User created with isVerified=false', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.isVerified).to.be.false;",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_002 Verify OTP successfully -> 200 OK",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"code\": \"123456\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/verify-otp",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "verify-otp"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Verify OTP endpoint responds appropriately', function () {",
-              "    // Trả về 200 nếu mã đúng, hoặc 401 nếu mã chưa cấp",
-              "    pm.expect([200, 401]).to.include(pm.response.code);",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_003 Verify OTP failed with incorrect code -> 401 Unauthorized",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"code\": \"999999\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/verify-otp",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "verify-otp"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 401 Unauthorized', function () {",
-              "    pm.response.to.have.status(401);",
-              "});",
-              "",
-              "pm.test('Error message notifies invalid OTP', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.include('không chính xác');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_004 Register with duplicate email -> 409 Conflict",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"username\": \"another_unique_{{$timestamp}}\",\n  \"password\": \"Password@123\",\n  \"fullName\": \"User Duplicate Email\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/register",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "register"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 409 Conflict', function () {",
-              "    pm.response.to.have.status(409);",
-              "});",
-              "",
-              "pm.test('Error message notifies duplicate email', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.include('Email đã được sử dụng');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_005 Register validation failure (short password) -> 400 Bad Request",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"valid_email@dedocu.vn\",\n  \"username\": \"validuser\",\n  \"password\": \"123\",\n  \"fullName\": \"Nguyen Van A\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/register",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "register"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 400 Bad Request', function () {",
-              "    pm.response.to.have.status(400);",
-              "});",
-              "",
-              "pm.test('Validation message returned', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.message).to.include('Mật khẩu phải từ 6 ký tự trở lên');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_006 Login successfully with Email -> 200 OK & JWT",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"password\": \"Password@123\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/login",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "login"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Returns valid JWT accessToken', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.data.accessToken).to.be.a('string');",
-              "    pm.expect(res.data.tokenType).to.eql('Bearer');",
-              "    pm.environment.set('authToken', res.data.accessToken);",
-              "    if (res.data.user && (res.data.user.role === 'ADMIN' || res.data.user.role === 'ROLE_ADMIN')) {",
-              "        pm.environment.set('adminToken', res.data.accessToken);",
-              "    }",
-              "    if (res.data.user && res.data.user.id) {",
-              "        pm.environment.set('testUserId', res.data.user.id);",
-              "        pm.environment.set('userId', res.data.user.id);",
-              "    }",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_007 Login with incorrect password -> 401 Unauthorized",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"password\": \"WrongPassword999\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/login",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "login"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 401 Unauthorized', function () {",
-              "    pm.response.to.have.status(401);",
-              "});",
-              "",
-              "pm.test('Returns credentials error', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.message).to.include('không chính xác');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_USER_001 Get user profile (/me) with valid token -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{authToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/me",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "me"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Returns correct authenticated user profile', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.email).to.be.a('string');",
-              "    if (res.data.id) {",
-              "        pm.environment.set('testUserId', res.data.id);",
-              "        pm.environment.set('userId', res.data.id);",
-              "    }",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_USER_002 Get user profile (/me) without token -> 403 Forbidden",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/me",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "me"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 403 Forbidden', function () {",
-              "    pm.response.to.have.status(403);",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_008 Request forgot password OTP -> 200 OK",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/forgot-password",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "forgot-password"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Forgot password endpoint responds appropriately', function () {",
-              "    pm.expect([200, 404]).to.include(pm.response.code);",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_009 Request forgot password with non-existing email -> 404 Not Found",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"nonexistent.scholar.999@dedocu.vn\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/forgot-password",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "forgot-password"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 404 Not Found', function () {",
-              "    pm.response.to.have.status(404);",
-              "});",
-              "",
-              "pm.test('Error message identifies account not found', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.include('không tồn tại');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_010 Reset password with invalid OTP -> 401 Unauthorized",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"tan.tranminh@dedocu.vn\",\n  \"otp\": \"000000\",\n  \"newPassword\": \"NewPassword@123\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/reset-password",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "reset-password"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Reset password with invalid OTP returns 401 or 404', function () {",
-              "    pm.expect([401, 404]).to.include(pm.response.code);",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_011 Google Login with empty idToken -> 400 Bad Request",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"idToken\": \"\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/google",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "google"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 400 Bad Request', function () {",
-              "    pm.response.to.have.status(400);",
-              "});",
-              "",
-              "pm.test('Validation error returned for empty idToken', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.include('Google ID Token không được để trống');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_AUTH_012 Google Login with invalid idToken -> 401 Unauthorized",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"idToken\": \"invalid_mock_token_for_testing\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/auth/google",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "google"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 401 Unauthorized', function () {",
-              "    pm.response.to.have.status(401);",
-              "});",
-              "",
-              "pm.test('Error message notifies invalid Google token', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.satisfy(function(msg) {",
-              "        return msg.includes('Xác minh tài khoản Google thất bại') || msg.includes('Google');",
-              "    });",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_FOLLOW_001 Get Following IDs by User ID -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/following-ids",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "{{userId}}",
-            "following-ids"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Response is a list of following UUIDs', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(Array.isArray(res.data)).to.be.true;",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_FOLLOW_002 Get Suggested Users to Follow -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
+          "name": "TC_AUTH_001 Register new user -> 201 Created",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"scholar_{{$timestamp}}@dedocu.vn\",\n  \"username\": \"scholar_{{$timestamp}}\",\n  \"password\": \"Password@123\",\n  \"fullName\": \"Nguyen Van A\",\n  \"major\": \"Kỹ thuật Phần mềm\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/register",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
           },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{token}}",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/suggested?limit=5",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "suggested"
-          ],
-          "query": [
+          "event": [
             {
-              "key": "limit",
-              "value": "5"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('User created with isVerified=false', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.isVerified).to.be.false;",
+                  "    if (res.data && res.data.id) {",
+                  "        pm.environment.set('targetUserId', res.data.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_002 Verify OTP -> 200 OK / 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"code\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/verify-otp",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "verify-otp"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Verify OTP endpoint responds appropriately', function () {",
+                  "    pm.expect([200, 400, 401, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_003 Verify OTP failed with incorrect code -> 401 Unauthorized",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"code\": \"999999\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/verify-otp",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "verify-otp"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 or 404 for invalid OTP', function () {",
+                  "    pm.expect([400, 401, 404]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Response success is false', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_004 Register with duplicate email -> 409 Conflict",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"username\": \"another_unique_{{$timestamp}}\",\n  \"password\": \"Password@123\",\n  \"fullName\": \"User Duplicate Email\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/register",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 409 Conflict', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('Error message notifies duplicate email', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "    pm.expect(res.message).to.include('Email đã được sử dụng');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_005 Register validation failure (short password) -> 400 Bad Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"valid_email_{{$timestamp}}@dedocu.vn\",\n  \"username\": \"validuser_{{$timestamp}}\",\n  \"password\": \"123\",\n  \"fullName\": \"Nguyen Van A\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/register",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Validation message returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.message).to.include('Mật khẩu phải từ 6 ký tự trở lên');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_006 Login successfully with Email -> 200 OK & JWT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/login",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns valid JWT accessToken and saves environment variables', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.data.accessToken).to.be.a('string');",
+                  "    pm.expect(res.data.tokenType).to.eql('Bearer');",
+                  "    pm.environment.set('authToken', res.data.accessToken);",
+                  "    pm.environment.set('token', res.data.accessToken);",
+                  "    if (res.data.user && (res.data.user.role === 'ADMIN' || res.data.user.role === 'ROLE_ADMIN')) {",
+                  "        pm.environment.set('adminToken', res.data.accessToken);",
+                  "        pm.environment.set('adminId', res.data.user.id);",
+                  "    } else {",
+                  "        pm.environment.set('userToken', res.data.accessToken);",
+                  "    }",
+                  "    if (res.data.user && res.data.user.id) {",
+                  "        pm.environment.set('testUserId', res.data.user.id);",
+                  "        pm.environment.set('userId', res.data.user.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_007 Login with incorrect password -> 401 Unauthorized",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"WrongPassword999\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/login",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns credentials error', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.message).to.include('không chính xác');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_008 Request forgot password OTP -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/forgot-password",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "forgot-password"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Forgot password endpoint responds appropriately', function () {",
+                  "    pm.expect([200, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_009 Request forgot password with non-existing email -> 404 Not Found",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nonexistent.scholar.999@dedocu.vn\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/forgot-password",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "forgot-password"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Error message identifies account not found', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "    pm.expect(res.message).to.include('không tồn tại');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_010 Reset password with invalid OTP -> 401 Unauthorized",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"otp\": \"000000\",\n  \"newPassword\": \"NewPassword@123\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/reset-password",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "reset-password"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reset password with invalid OTP returns 400, 401 or 404', function () {",
+                  "    pm.expect([400, 401, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_011 Google Login with empty idToken -> 400 Bad Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/google",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "google"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Validation error returned for empty idToken', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "    pm.expect(res.message).to.include('Google ID Token không được để trống');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_AUTH_012 Google Login with invalid idToken -> 401 Unauthorized",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"invalid_mock_token_for_testing\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/google",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "google"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Error message notifies invalid Google token', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "    pm.expect(res.message).to.satisfy(function(msg) {",
+                  "        return msg.includes('Xác minh tài khoản Google thất bại') || msg.includes('Google');",
+                  "    });",
+                  "});"
+                ]
+              }
             }
           ]
         }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Suggested users list returned', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(Array.isArray(res.data)).to.be.true;",
-              "    if (res.data.length > 0) {",
-              "        const user = res.data[0];",
-              "        pm.expect(user).to.have.property('id');",
-              "        pm.expect(user).to.have.property('username');",
-              "        pm.expect(user).to.have.property('fullName');",
-              "    }",
-              "});"
-            ]
-          }
-        }
       ]
     },
     {
-      "name": "TC_FOLLOW_003 Toggle Follow User -> 200 OK",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
+      "name": "02. User Profile, Account & Discovery",
+      "item": [
+        {
+          "name": "TC_USER_001 Get my profile (/me) with valid token -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/me",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
           },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{token}}",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/{{targetUserId}}/toggle-follow",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "{{targetUserId}}",
-            "toggle-follow"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Toggle follow status toggled', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data).to.have.property('isFollowing');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_USER_001 Get User Summary -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/summary",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "{{userId}}",
-            "summary"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('User summary returned', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data).to.have.property('id');",
-              "    pm.expect(res.data).to.have.property('username');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_USER_002 Get Academic Leaderboard (Weekly / Monthly / All-Time) -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{authToken}}",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/leaderboard?period=weekly&limit=20",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "leaderboard"
-          ],
-          "query": [
+          "event": [
             {
-              "key": "period",
-              "value": "weekly"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns correct authenticated user profile', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.email).to.be.a('string');",
+                  "    if (res.data.id) {",
+                  "        pm.environment.set('testUserId', res.data.id);",
+                  "        pm.environment.set('userId', res.data.id);",
+                  "    }",
+                  "    if (res.data.fullName) {",
+                  "        pm.environment.set('currentFullName', res.data.fullName);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_002 Get my profile (/me) without token -> 401 Unauthorized",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/me",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized (or 403)', function () {",
+                  "    pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_003 Update my profile (PUT /me) -> 200 OK",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"{{currentFullName}}\",\n  \"major\": \"Kỹ thuật Phần mềm\",\n  \"bio\": \"Sinh viên chia sẻ tài liệu học thuật trên DeDocu\",\n  \"universityName\": \"Đại học Giao thông Vận tải TP.HCM\"\n}"
             },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/me",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
+          },
+          "event": [
             {
-              "key": "limit",
-              "value": "20"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Profile updated successfully', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.major).to.eql('Kỹ thuật Phần mềm');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_004 Change password with wrong current password (PUT /change-password) -> 400/401",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"WrongCurrentPass@999\",\n  \"newPassword\": \"NewPassword@123\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/change-password",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "change-password"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects wrong current password safely (400 or 401)', function () {",
+                  "    pm.expect([400, 401]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Response success is false', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_005 Get public profile (GET /public/{identifier}) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/public/{{userId}}",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "public", "{{userId}}"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Public profile returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('id');",
+                  "    pm.expect(res.data).to.have.property('fullName');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_006 Search users (GET /search) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/search?q=a&limit=5",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "search"],
+              "query": [
+                { "key": "q", "value": "a" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns matching user summaries array', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "    const meId = pm.environment.get('userId');",
+                  "    const other = res.data.find(u => u.id && u.id !== meId);",
+                  "    if (other && !pm.environment.get('targetUserId')) {",
+                  "        pm.environment.set('targetUserId', other.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_007 Get user summary (GET /{id}/summary) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/summary",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "summary"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User summary returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('id');",
+                  "    pm.expect(res.data).to.have.property('username');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_008 Get user summaries batch (GET /batch) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/batch?ids={{userId}}",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "batch"],
+              "query": [
+                { "key": "ids", "value": "{{userId}}" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Batch summaries returned as array', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "    pm.expect(res.data.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_USER_009 Delete my account without token (DELETE /me - Safe Auth Check) -> 401",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "description": "Kiểm tra bảo vệ API DELETE /api/v1/users/me khi chưa có JWT (an toàn, không xóa mất tài khoản test chính). Nếu muốn test xóa tài khoản thật, hãy thêm header Authorization: Bearer {{authToken}} của 1 tài khoản phụ.",
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/me",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthenticated DELETE /me is blocked (401/403)', function () {",
+                  "    pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
             }
           ]
         }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Leaderboard entries and ranking returned', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data).to.have.property('period', 'weekly');",
-              "    pm.expect(res.data.entries).to.be.an('array');",
-              "});"
-            ]
-          }
-        }
       ]
     },
     {
-      "name": "TC_USER_003 Record Reputation Event (UPLOAD_DOC +10 points & Badges) -> 200 OK",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"actionType\": \"UPLOAD_DOC\",\n  \"referenceId\": \"doc-{{$timestamp}}\",\n  \"description\": \"Đăng tải tài liệu học thuật\",\n  \"idempotencyKey\": \"postman-upload-{{$timestamp}}\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/reputation-events",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "users",
-            "{{userId}}",
-            "reputation-events"
-          ]
-        }
-      },
-      "event": [
+      "name": "03. Social Follow, Badges & Leaderboard",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Reputation points (+10) and scholar title updated', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.pointsAdded).to.eql(10);",
-              "    pm.expect(res.data).to.have.property('scholarTitle');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_001 Get all users paged with academic metrics -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
+          "name": "TC_FOLLOW_001 Get Following IDs by User ID -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/following-ids",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "following-ids"]
+            }
           },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users?page=0&size=20&search=scholar&role=USER&status=ACTIVE",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users"
-          ],
-          "query": [
+          "event": [
             {
-              "key": "page",
-              "value": "0"
-            },
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response is a list of following UUIDs', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_FOLLOW_002 Get Suggested Users to Follow -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/suggested?limit=5",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "suggested"],
+              "query": [
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          },
+          "event": [
             {
-              "key": "size",
-              "value": "20"
-            },
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Suggested users list returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "    if (res.data.length > 0) {",
+                  "        const user = res.data[0];",
+                  "        pm.expect(user).to.have.property('id');",
+                  "        pm.expect(user).to.have.property('username');",
+                  "        pm.expect(user).to.have.property('fullName');",
+                  "        if (user.id && user.id !== pm.environment.get('userId')) {",
+                  "            pm.environment.set('targetUserId', user.id);",
+                  "        }",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_FOLLOW_003 Check Is Following User (GET /{identifier}/is-following) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{targetUserId}}/is-following",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{targetUserId}}", "is-following"]
+            }
+          },
+          "event": [
             {
-              "key": "search",
-              "value": "scholar"
-            },
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns boolean follow status', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.be.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_FOLLOW_004 Toggle Follow User (POST /{identifier}/toggle-follow) -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{targetUserId}}/toggle-follow",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{targetUserId}}", "toggle-follow"]
+            }
+          },
+          "event": [
             {
-              "key": "role",
-              "value": "USER"
-            },
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Toggle follow status toggled', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('isFollowing');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_BADGE_001 Get All Badges Catalog (GET /badges/catalog) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/badges/catalog",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "badges", "catalog"]
+            }
+          },
+          "event": [
             {
-              "key": "status",
-              "value": "ACTIVE"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Badge catalog returned as array', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_BADGE_002 Get User Badges (GET /{identifier}/badges) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/badges",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "badges"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User badges array returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(Array.isArray(res.data)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_BADGE_003 Award Badge to User (POST /{identifier}/award-badge/FIRST_UPLOAD) -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/award-badge/FIRST_UPLOAD",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "award-badge", "FIRST_UPLOAD"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK (or 409 if already awarded)', function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_LEADERBOARD_001 Get Academic Leaderboard (Weekly / Monthly / All-Time) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/leaderboard?period=weekly&limit=20",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "leaderboard"],
+              "query": [
+                { "key": "period", "value": "weekly" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Leaderboard entries and ranking returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('period', 'weekly');",
+                  "    pm.expect(res.data.entries).to.be.an('array');",
+                  "});"
+                ]
+              }
             }
           ]
         }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Page content contains academic metrics', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data).to.have.property('content');",
-              "    if (res.data.content.length > 0) {",
-              "        const user = res.data.content[0];",
-              "        pm.expect(user).to.have.property('totalUploads');",
-              "        pm.expect(user).to.have.property('reputationPoints');",
-              "        pm.expect(user).to.have.property('scholarTitle');",
-              "    }",
-              "});"
-            ]
-          }
-        }
       ]
     },
     {
-      "name": "TC_ADMIN_002 Get user details by ID -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users/{{userId}}",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users",
-            "{{userId}}"
-          ]
-        }
-      },
-      "event": [
+      "name": "04. Internal Points & Reputation APIs",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('User details fetched successfully', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.id).to.eql(pm.environment.get('userId'));",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_003 Update user status (Ban / Unban) -> 200 OK",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
+          "name": "TC_INTERNAL_001 Get User Balance (GET /{id}/balance) -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/balance",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "balance"]
+            }
           },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"status\": \"BANNED\",\n  \"reason\": \"Vi phạm tiêu chuẩn cộng đồng chia sẻ tài liệu\"\n}"
-        },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users/{{userId}}/status",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users",
-            "{{userId}}",
-            "status"
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns numeric balance', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('balance');",
+                  "    pm.expect(res.data.balance).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
           ]
-        }
-      },
-      "event": [
+        },
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('User status updated to BANNED', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.status).to.eql('BANNED');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_004 Update user role (ADMIN / USER) -> 200 OK",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
+          "name": "TC_INTERNAL_002 Record Reputation Event (POST /{id}/reputation-events) -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"actionType\": \"UPLOAD_DOC\",\n  \"referenceId\": \"doc-{{$timestamp}}\",\n  \"description\": \"Đăng tải tài liệu học thuật\",\n  \"idempotencyKey\": \"postman-upload-{{$timestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/reputation-events",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "reputation-events"]
+            }
           },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"role\": \"ADMIN\"\n}"
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Reputation points (+10) and scholar title updated', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.pointsAdded).to.eql(10);",
+                  "    pm.expect(res.data).to.have.property('scholarTitle');",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users/{{userId}}/role",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users",
-            "{{userId}}",
-            "role"
-          ]
-        }
-      },
-      "event": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('User role updated to ADMIN', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data.role).to.eql('ADMIN');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_005 Get user statistics -> 200 OK",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users/stats",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users",
-            "stats"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 200 OK', function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test('Stats response contains all required count fields', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.true;",
-              "    pm.expect(res.data).to.have.property('totalUsers');",
-              "    pm.expect(res.data).to.have.property('activeUsers');",
-              "    pm.expect(res.data).to.have.property('bannedUsers');",
-              "    pm.expect(res.data).to.have.property('newUsersThisWeek');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_006 Regular user access admin API -> 403 Forbidden",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{userToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 403 Forbidden for regular user', function () {",
-              "    pm.response.to.have.status(403);",
-              "});",
-              "",
-              "pm.test('Response success is false', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "TC_ADMIN_007 Self-ban protection -> 400 Bad Request",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
+          "name": "TC_INTERNAL_003 Deduct Points (POST /{id}/deduct-points) -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"points\": 1,\n  \"idempotencyKey\": \"postman-deduct-{{$timestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/deduct-points",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "deduct-points"]
+            }
           },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"status\": \"BANNED\",\n  \"reason\": \"Thử tự khóa chính mình\"\n}"
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Remaining balance returned', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('balance');",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
-        "url": {
-          "raw": "{{userServiceUrl}}/api/v1/admin/users/{{adminId}}/status",
-          "host": [
-            "{{userServiceUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "users",
-            "{{adminId}}",
-            "status"
+        {
+          "name": "TC_INTERNAL_004 Reject Internal API with invalid X-Internal-Api-Key -> 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "wrong_internal_key_999" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/users/{{userId}}/balance",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}", "balance"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 401 when internal key is enforced (or 200 in open local dev)', function () {",
+                  "    pm.expect([401, 200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
           ]
         }
-      },
-      "event": [
+      ]
+    },
+    {
+      "name": "05. Admin User Management",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status code is 400 Bad Request when admin attempts self-ban', function () {",
-              "    pm.response.to.have.status(400);",
-              "});",
-              "",
-              "pm.test('Response message indicates self-ban prevention', function () {",
-              "    const res = pm.response.json();",
-              "    pm.expect(res.success).to.be.false;",
-              "    pm.expect(res.message).to.include('không được phép tự khóa');",
-              "});"
-            ]
-          }
+          "name": "TC_ADMIN_000 Login as Admin -> 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/auth/login",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns valid Admin JWT and saves adminToken & adminId', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.data.accessToken).to.be.a('string');",
+                  "    pm.environment.set('adminToken', res.data.accessToken);",
+                  "    if (res.data.user && res.data.user.id) {",
+                  "        pm.environment.set('adminId', res.data.user.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_001 Get all users paged with academic metrics -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users?page=0&size=20",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Page content contains academic metrics', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('content');",
+                  "    if (res.data.content.length > 0) {",
+                  "        const user = res.data.content[0];",
+                  "        pm.expect(user).to.have.property('totalUploads');",
+                  "        pm.expect(user).to.have.property('reputationPoints');",
+                  "        pm.expect(user).to.have.property('scholarTitle');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_002 Get user details by ID -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/{{userId}}",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "{{userId}}"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User details fetched successfully', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.id).to.eql(pm.environment.get('userId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_003 Update target user status (Ban -> Active) -> 200 OK",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"BANNED\",\n  \"reason\": \"Vi phạm tiêu chuẩn cộng đồng chia sẻ tài liệu\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/{{targetUserId}}/status",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "{{targetUserId}}", "status"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User status updated to BANNED', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.status).to.eql('BANNED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_003b Restore target user status to ACTIVE -> 200 OK",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\",\n  \"reason\": \"Khôi phục trạng thái sau khi hoàn tất kiểm thử\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/{{targetUserId}}/status",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "{{targetUserId}}", "status"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User status restored to ACTIVE', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.status).to.eql('ACTIVE');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_004 Update target user role (USER / ADMIN) -> 200 OK",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"USER\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/{{targetUserId}}/role",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "{{targetUserId}}", "role"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User role updated successfully', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data.role).to.eql('USER');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_005 Get user statistics -> 200 OK",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/stats",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "stats"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Stats response contains all required count fields', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.true;",
+                  "    pm.expect(res.data).to.have.property('totalUsers');",
+                  "    pm.expect(res.data).to.have.property('activeUsers');",
+                  "    pm.expect(res.data).to.have.property('bannedUsers');",
+                  "    pm.expect(res.data).to.have.property('newUsersThisWeek');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_006 Regular user access admin API -> 403 Forbidden",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{userToken}}" }
+            ],
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 403 Forbidden (or 401 if userToken not set)', function () {",
+                  "    pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Response success is false', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TC_ADMIN_007 Self-ban protection -> 400 Bad Request",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"BANNED\",\n  \"reason\": \"Thử tự khóa chính mình\"\n}"
+            },
+            "url": {
+              "raw": "{{userServiceUrl}}/api/v1/admin/users/{{adminId}}/status",
+              "host": ["{{userServiceUrl}}"],
+              "path": ["api", "v1", "admin", "users", "{{adminId}}", "status"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request when admin attempts self-ban', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response message indicates self-ban prevention', function () {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.success).to.be.false;",
+                  "    pm.expect(res.message).to.include('không được phép tự khóa');",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

@@ -175,9 +175,9 @@ public class PdfProcessingService {
 
         if ("pptx".equals(lowerExt) || "ppt".equals(lowerExt)) {
             try {
-                byte[] nativePdf = convertOfficePptxToPdfNative(fileBytes, lowerExt);
+                byte[] nativePdf = convertOfficePptxToPdfNative(fileBytes, lowerExt, maxPages);
                 if (nativePdf != null && nativePdf.length > 0) {
-                    if (maxPages > 0) {
+                    if (maxPages > 0 && extractTotalPages(nativePdf) > maxPages) {
                         return generatePreviewPdf(nativePdf, maxPages);
                     }
                     return nativePdf;
@@ -741,15 +741,83 @@ public class PdfProcessingService {
         return null;
     }
 
+    /**
+     * Đếm nhanh tổng số slide của tệp .pptx / .ppt trong vài mili-giây bằng cách đếm entry XML trong gói ZIP
+     * hoặc qua Apache POI SlideShowFactory, hoàn toàn không cần render hình ảnh hay gọi LibreOffice.
+     */
+    public int extractPptxSlideCountFast(byte[] fileBytes) {
+        if (fileBytes == null || fileBytes.length == 0) {
+            return 1;
+        }
+        int zipSlideEntries = 0;
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(fileBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (name != null && name.startsWith("ppt/slides/slide") && name.endsWith(".xml")) {
+                    zipSlideEntries++;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (zipSlideEntries > 0) {
+            return zipSlideEntries;
+        }
+        try (org.apache.poi.sl.usermodel.SlideShow<?, ?> ss =
+                     org.apache.poi.sl.usermodel.SlideShowFactory.create(new ByteArrayInputStream(fileBytes))) {
+            List<? extends org.apache.poi.sl.usermodel.Slide<?, ?>> slides = ss.getSlides();
+            if (slides != null && !slides.isEmpty()) {
+                return slides.size();
+            }
+        } catch (Exception ignored) {
+        }
+        return 1;
+    }
+
     public byte[] convertOfficePptxToPdfNative(byte[] fileBytes, String extension) {
+        return convertOfficePptxToPdfNative(fileBytes, extension, 0);
+    }
+
+    public byte[] convertOfficePptxToPdfNative(byte[] fileBytes, String extension, int maxSlides) {
         if (fileBytes == null || fileBytes.length == 0) {
             return null;
         }
 
-        String cacheKey = sha256Hex(fileBytes);
-        byte[] cached = cacheKey != null ? nativePptxPdfCache.get(cacheKey) : null;
-        if (cached != null && cached.length > 0) {
-            return cached;
+        String baseHash = sha256Hex(fileBytes);
+        String cacheKey = baseHash != null ? (maxSlides > 0 ? baseHash + "_max" + maxSlides : baseHash) : null;
+        if (baseHash != null) {
+            byte[] fullCached = nativePptxPdfCache.get(baseHash);
+            if (fullCached != null && fullCached.length > 0) {
+                if (maxSlides > 0) {
+                    try {
+                        return generatePreviewPdf(fullCached, maxSlides);
+                    } catch (Exception ignored) {
+                    }
+                }
+                return fullCached;
+            }
+            if (cacheKey != null) {
+                byte[] partialCached = nativePptxPdfCache.get(cacheKey);
+                if (partialCached != null && partialCached.length > 0) {
+                    return partialCached;
+                }
+            }
+        }
+
+        // Nếu chỉ cần tạo bản đọc thử ngắn (maxSlides > 0, ví dụ 1-5 slides khi đang Upload)
+        // hoặc tệp PPTX nặng (> 3 MB / > 15 slides), ưu tiên render trực tiếp qua Apache POI giới hạn số trang
+        // để hoàn tất trong 2-4 giây, tránh gọi LibreOffice toàn bộ file gây 504 Gateway Time-out (60s) trên Nginx/EC2.
+        if (maxSlides > 0 && maxSlides <= 10) {
+            byte[] fastPoi = convertPptxToPdfViaApachePoi(fileBytes, maxSlides);
+            if (fastPoi != null && fastPoi.length > 0) {
+                if (cacheKey != null) {
+                    if (nativePptxPdfCache.size() >= MAX_NATIVE_PDF_CACHE_ENTRIES) {
+                        nativePptxPdfCache.clear();
+                    }
+                    nativePptxPdfCache.put(cacheKey, fastPoi);
+                }
+                return fastPoi;
+            }
         }
 
         String suffix = "ppt".equalsIgnoreCase(extension) ? ".ppt" : ".pptx";
@@ -808,17 +876,17 @@ public class PdfProcessingService {
                         tempPdf.getAbsolutePath()
                 );
                 pb.redirectErrorStream(true);
-                boolean acquired = officeConversionSemaphore.tryAcquire(25, java.util.concurrent.TimeUnit.SECONDS);
+                boolean acquired = officeConversionSemaphore.tryAcquire(15, java.util.concurrent.TimeUnit.SECONDS);
                 if (acquired) {
                     try {
                         Process process = pb.start();
-                        boolean finished = process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS);
+                        boolean finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
                         if (finished && process.exitValue() == 0 && tempPdf.exists() && tempPdf.length() > 0) {
                             log.info("Successfully converted {} to PDF via native PowerPoint/LibreOffice (output size: {} bytes)", suffix, tempPdf.length());
                             converted = java.nio.file.Files.readAllBytes(tempPdf.toPath());
                         } else if (!finished) {
                             process.destroyForcibly();
-                            log.warn("PowerPoint COM conversion timed out after 20 seconds, falling back to Apache POI");
+                            log.warn("PowerPoint COM conversion timed out after 15 seconds, falling back to Apache POI");
                         } else {
                             log.warn("PowerPoint COM conversion exited with code {}", process.exitValue());
                         }
@@ -827,12 +895,12 @@ public class PdfProcessingService {
                     }
                 }
             } else {
-                // Linux / macOS / Docker: chạy LibreOffice headless với Semaphore + profile cô lập, nếu không có thì fallback Apache POI
-                converted = convertViaLibreOfficeHeadless(tempPptx, 35);
+                // Linux / macOS / Docker: giới hạn 18s cho LibreOffice để không cộng dồn quá 60s của Nginx
+                converted = convertViaLibreOfficeHeadless(tempPptx, 18);
             }
 
             if (converted == null || converted.length == 0) {
-                converted = convertPptxToPdfViaApachePoi(fileBytes);
+                converted = convertPptxToPdfViaApachePoi(fileBytes, maxSlides);
             }
 
             if (converted != null && converted.length > 0 && cacheKey != null) {
@@ -844,7 +912,7 @@ public class PdfProcessingService {
             return converted;
         } catch (Exception ex) {
             log.warn("Native pptx to pdf conversion error, trying Apache POI fallback: {}", ex.getMessage());
-            byte[] poiFallback = convertPptxToPdfViaApachePoi(fileBytes);
+            byte[] poiFallback = convertPptxToPdfViaApachePoi(fileBytes, maxSlides);
             if (poiFallback != null && poiFallback.length > 0 && cacheKey != null) {
                 nativePptxPdfCache.put(cacheKey, poiFallback);
             }
@@ -868,6 +936,10 @@ public class PdfProcessingService {
      * giữ nguyên nền slide, hình khối, hình ảnh, bảng biểu và tự động ánh xạ phông chữ Unicode tiếng Việt.
      */
     public byte[] convertPptxToPdfViaApachePoi(byte[] fileBytes) {
+        return convertPptxToPdfViaApachePoi(fileBytes, 0);
+    }
+
+    public byte[] convertPptxToPdfViaApachePoi(byte[] fileBytes, int maxSlides) {
         if (fileBytes == null || fileBytes.length == 0) {
             return null;
         }
@@ -881,25 +953,30 @@ public class PdfProcessingService {
                 return null;
             }
 
+            int slidesToRender = (maxSlides > 0)
+                    ? Math.min(slides.size(), maxSlides)
+                    : Math.min(slides.size(), 25);
+
             Dimension pageSize = slideShow.getPageSize();
             float slideWidthPt = pageSize != null && pageSize.width > 0 ? (float) pageSize.width : 960f;
             float slideHeightPt = pageSize != null && pageSize.height > 0 ? (float) pageSize.height : 540f;
 
-            // Độ phân giải HD sắc nét (~1600px chiều ngang) nhưng tối ưu RAM cho container nhỏ
-            float renderScale = Math.min(2.25f, Math.max(1.5f, 1600f / slideWidthPt));
+            // Độ phân giải sắc nét (~1280px chiều ngang) nhưng nhanh gấp đôi và tiết kiệm RAM trên EC2
+            float renderScale = Math.min(1.75f, Math.max(1.25f, 1280f / slideWidthPt));
             int imgWidth = Math.max(1, Math.round(slideWidthPt * renderScale));
             int imgHeight = Math.max(1, Math.round(slideHeightPt * renderScale));
 
             java.util.Map<String, String> fontFallbackMap = buildSlideFontFallbackMap();
 
-            for (org.apache.poi.sl.usermodel.Slide<?, ?> slide : slides) {
+            for (int i = 0; i < slidesToRender; i++) {
+                org.apache.poi.sl.usermodel.Slide<?, ?> slide = slides.get(i);
                 BufferedImage slideImage = new BufferedImage(imgWidth, imgHeight, BufferedImage.TYPE_INT_RGB);
                 Graphics2D g2d = slideImage.createGraphics();
                 try {
                     g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                     g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                     g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                    g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                     g2d.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
                     g2d.setRenderingHint(org.apache.poi.sl.draw.Drawable.FONT_FALLBACK, fontFallbackMap);
 
@@ -916,7 +993,7 @@ public class PdfProcessingService {
                 pdfDoc.addPage(pdfPage);
 
                 PDImageXObject pdImage = org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(
-                        pdfDoc, slideImage, 0.90f
+                        pdfDoc, slideImage, 0.85f
                 );
                 try (PDPageContentStream contentStream = new PDPageContentStream(pdfDoc, pdfPage)) {
                     contentStream.drawImage(pdImage, 0, 0, slideWidthPt, slideHeightPt);
@@ -927,8 +1004,8 @@ public class PdfProcessingService {
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             pdfDoc.save(baos);
             byte[] resultBytes = baos.toByteArray();
-            log.info("Successfully rendered {} PowerPoint slides to PDF via Apache POI (size: {} bytes)",
-                    slides.size(), resultBytes.length);
+            log.info("Successfully rendered {}/{} PowerPoint slides to PDF via Apache POI (size: {} bytes)",
+                    slidesToRender, slides.size(), resultBytes.length);
             return resultBytes;
         } catch (Exception ex) {
             log.warn("Apache POI PowerPoint rendering failed: {}", ex.getMessage());

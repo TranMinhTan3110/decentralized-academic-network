@@ -101,9 +101,22 @@ class ApiClient {
     }
 
     if (!response.ok) {
+      let rawTextError = typeof payload === 'string' ? payload.trim() : '';
+      if (rawTextError.startsWith('<') || rawTextError.toLowerCase().includes('<html')) {
+        if (response.status === 504) {
+          rawTextError = 'Máy chủ xử lý tệp quá thời gian chờ (504 Gateway Time-out). Vui lòng thử lại hoặc kiểm tra danh sách tài liệu của bạn.';
+        } else if (response.status === 413) {
+          rawTextError = 'Dung lượng tệp tải lên vượt quá giới hạn cho phép của cổng máy chủ (413).';
+        } else if (response.status === 502 || response.status === 503) {
+          rawTextError = `Dịch vụ máy chủ đang bận hoặc khởi động lại (${response.status}). Vui lòng thử lại sau giây lát.`;
+        } else {
+          rawTextError = `Lỗi cổng máy chủ (${response.status}): ${response.statusText || 'Yêu cầu không thành công'}`;
+        }
+      }
+
       const errorMessage =
         (payload && typeof payload === 'object' && payload.message) ||
-        (typeof payload === 'string' && payload) ||
+        rawTextError ||
         `Lỗi hệ thống (${response.status}): ${response.statusText}`;
 
       if (response.status === 401 && typeof window !== 'undefined') {

@@ -314,4 +314,168 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.data.pointsAdded").value(10))
                 .andExpect(jsonPath("$.data.scholarTitle").value("Chuyên Gia"));
     }
+
+    @Test
+    @DisplayName("API GET /api/v1/users/badges/catalog trả về danh mục huy hiệu và xử lý lỗi 500 từ GlobalExceptionHandler")
+    void getAllBadges_AndGeneralException_ShouldReturn200And500() throws Exception {
+        com.network.user_service.dto.response.BadgeResponse badge = com.network.user_service.dto.response.BadgeResponse.builder()
+                .id(UUID.randomUUID())
+                .code("FIRST_UPLOAD")
+                .name("Người Tiên Phong")
+                .description("Upload đầu tiên")
+                .build();
+        when(userService.getAllAvailableBadges()).thenReturn(List.of(badge));
+
+        mockMvc.perform(get("/api/v1/users/badges/catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data[0].code").value("FIRST_UPLOAD"));
+
+        when(userService.getAllAvailableBadges()).thenThrow(new RuntimeException("Unexpected error"));
+        mockMvc.perform(get("/api/v1/users/badges/catalog"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("API POST /api/v1/users/{identifier}/award-badge/{badgeCode} gán huy hiệu thành công")
+    void awardBadge_ShouldReturn200() throws Exception {
+        doNothing().when(userService).awardBadgeToUser("student01", "FIRST_UPLOAD");
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/users/student01/award-badge/FIRST_UPLOAD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Gán huy hiệu cho người dùng thành công"));
+    }
+
+    @Test
+    @DisplayName("API GET /api/v1/users/public/{identifier} và /{identifier}/badges trả về 200 OK")
+    void getPublicProfileAndBadges_ShouldReturn200() throws Exception {
+        UserResponse profile = UserResponse.builder().id(UUID.randomUUID()).username("student01").build();
+        when(userService.getPublicUserProfile("student01")).thenReturn(profile);
+        when(userService.getUserBadges("student01")).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/users/public/student01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.username").value("student01"));
+
+        mockMvc.perform(get("/api/v1/users/student01/badges"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    @DisplayName("API GET /api/v1/users/{identifier}/is-following xử lý cả khi đã xác thực và chưa xác thực")
+    void isFollowing_ShouldReturn200_BothAuthenticatedAndAnonymous() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken("me@dedocu.vn", null, Collections.emptyList());
+        when(userService.isFollowing("me@dedocu.vn", "target01")).thenReturn(true);
+        when(userService.isFollowing(null, "target01")).thenReturn(false);
+
+        mockMvc.perform(get("/api/v1/users/target01/is-following").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(true));
+
+        mockMvc.perform(get("/api/v1/users/target01/is-following"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(false));
+    }
+
+    @Test
+    @DisplayName("API POST /api/v1/users/{identifier}/toggle-follow trả về thông báo theo dõi và hủy theo dõi")
+    void toggleFollow_ShouldReturn200_ForFollowAndUnfollow() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken("me@dedocu.vn", null, Collections.emptyList());
+
+        when(userService.toggleFollow("me@dedocu.vn", "target01"))
+                .thenReturn(com.network.user_service.dto.response.FollowResponse.builder()
+                        .isFollowing(true).followerCount(1).followingCount(1).build())
+                .thenReturn(com.network.user_service.dto.response.FollowResponse.builder()
+                        .isFollowing(false).followerCount(0).followingCount(0).build());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/users/target01/toggle-follow").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Đã theo dõi thành công"));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/users/target01/toggle-follow").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Đã hủy theo dõi thành công"));
+    }
+
+    @Test
+    @DisplayName("API DELETE /api/v1/users/me xóa tài khoản thành công")
+    void deleteAccount_ShouldReturn200() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken("me@dedocu.vn", null, Collections.emptyList());
+        doNothing().when(userService).deleteAccount("me@dedocu.vn");
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/users/me").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Tài khoản đã được xóa thành công"));
+    }
+
+    @Test
+    @DisplayName("API GET /api/v1/users/suggested và /leaderboard với user đã đăng nhập và anonymousUser")
+    void suggestedAndLeaderboard_WithAuthAndAnonymous() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken("me@dedocu.vn", null, Collections.emptyList());
+        Authentication anon = new UsernamePasswordAuthenticationToken("anonymousUser", null, Collections.emptyList());
+
+        when(userService.getSuggestedUsers("me@dedocu.vn", 5)).thenReturn(List.of());
+        when(userService.getSuggestedUsers(null, 5)).thenReturn(List.of());
+        when(userService.getLeaderboard("weekly", 20, "me@dedocu.vn"))
+                .thenReturn(LeaderboardResponse.builder().period("weekly").entries(List.of()).build());
+        when(userService.getLeaderboard("weekly", 20, null))
+                .thenReturn(LeaderboardResponse.builder().period("weekly").entries(List.of()).build());
+
+        mockMvc.perform(get("/api/v1/users/suggested?limit=5").principal(auth)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users/suggested?limit=5").principal(anon)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users/leaderboard?period=weekly&limit=20").principal(auth)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users/leaderboard?period=weekly&limit=20").principal(anon)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("API GET /batch, GET /{id}/balance, POST /{id}/deduct-points và kiểm tra X-Internal-Api-Key")
+    void internalEndpoints_AndApiKeyValidation() throws Exception {
+        UUID u1 = UUID.randomUUID();
+        when(userService.getUserSummariesBatch(List.of(u1)))
+                .thenReturn(List.of(UserSummaryDto.builder().id(u1).username("u1").build()));
+
+        mockMvc.perform(get("/api/v1/users/batch").param("ids", u1.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].username").value("u1"));
+
+        com.network.user_service.config.InternalApiProperties props = new com.network.user_service.config.InternalApiProperties();
+        props.setKey("secret-internal-key");
+        UserController securedController = new UserController(userService, props);
+        MockMvc securedMvc = MockMvcBuilders.standaloneSetup(securedController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        when(userService.getBalance(u1)).thenReturn(150);
+        when(userService.deductPoints(u1, 20, "idem-1")).thenReturn(130);
+
+        // Thiếu hoặc sai key -> 401
+        securedMvc.perform(get("/api/v1/users/" + u1 + "/balance"))
+                .andExpect(status().isUnauthorized());
+        securedMvc.perform(get("/api/v1/users/" + u1 + "/balance").header("X-Internal-Api-Key", "wrong"))
+                .andExpect(status().isUnauthorized());
+
+        // Đúng key -> 200
+        securedMvc.perform(get("/api/v1/users/" + u1 + "/balance").header("X-Internal-Api-Key", "secret-internal-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.balance").value(150));
+
+        com.network.user_service.dto.request.DeductPointsRequest deductReq = new com.network.user_service.dto.request.DeductPointsRequest();
+        deductReq.setPoints(20);
+        deductReq.setIdempotencyKey("idem-1");
+
+        securedMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/users/" + u1 + "/deduct-points")
+                        .header("X-Internal-Api-Key", "secret-internal-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(deductReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.balance").value(130));
+    }
 }

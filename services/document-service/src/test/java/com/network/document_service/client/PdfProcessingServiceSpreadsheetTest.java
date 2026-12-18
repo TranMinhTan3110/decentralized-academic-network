@@ -102,4 +102,37 @@ class PdfProcessingServiceSpreadsheetTest {
         assertEquals("9.5", s1.getRows().get(1).get(2));
         assertEquals("TRUE", preview.getSheets().get(1).getRows().get(0).get(0));
     }
+
+    @Test
+    void extractSpreadsheetPreview_csvSemicolonBomAndUnrestricted_andXlsxRestricted() throws Exception {
+        String csv = "\uFEFFA;B;\"C\"\"D\"\n\n1;2;3\n";
+        SpreadsheetPreviewResponse csvPreview = service.extractSpreadsheetPreview(
+                csv.getBytes(StandardCharsets.UTF_8), "data.csv", "csv", false, 25);
+        assertFalse(csvPreview.isRestricted());
+        assertEquals(2, csvPreview.getSheets().get(0).getTotalRows());
+        assertEquals("C\"D", csvPreview.getSheets().get(0).getRows().get(0).get(2));
+
+        // XLSX with > 25 rows, restricted=true, no workbook.xml, boolean 0
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            StringBuilder sb = new StringBuilder("<worksheet><sheetData>");
+            for (int r = 1; r <= 32; r++) {
+                sb.append("<row r=\"").append(r).append("\"><c r=\"A").append(r).append("\" t=\"b\"><v>0</v></c></row>");
+            }
+            sb.append("</sheetData></worksheet>");
+            zos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        SpreadsheetPreviewResponse xlsxRestricted = service.extractSpreadsheetPreview(
+                baos.toByteArray(), "big.xlsx", null, true, 10); // effectiveFreeLimit = max(25, 10) = 25
+        assertTrue(xlsxRestricted.isRestricted());
+        assertEquals(25, xlsxRestricted.getFreeRowsLimit());
+        assertEquals("FALSE", xlsxRestricted.getSheets().get(0).getRows().get(0).get(0));
+        assertEquals(7, xlsxRestricted.getSheets().get(0).getBlurredRows().size());
+
+        // Invalid bytes fallback
+        SpreadsheetPreviewResponse emptyResp = service.extractSpreadsheetPreview(new byte[0], "empty.xlsx", "xlsx", true, 25);
+        assertFalse(emptyResp.isRestricted());
+    }
 }

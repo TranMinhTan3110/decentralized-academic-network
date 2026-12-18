@@ -105,6 +105,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-rootpassword}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SERVICES_USER_SERVICE_URL: http://user-service:8081
+      RECOMMENDATION_SERVICE_URL: http://recommendation-service:8000
       IPFS_LOCAL_API_URL: http://ipfs-kubo:5001/api/v0
       IPFS_LOCAL_GATEWAY_URL: https://dedocu.duckdns.org/ipfs/
       IPFS_MODE: ${IPFS_MODE:-local-only}

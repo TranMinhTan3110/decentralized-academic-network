@@ -552,4 +552,234 @@ class UserServiceTest {
         assertThat(allTime.getEntries().get(0).getPoints()).isEqualTo(520);
         assertThat(allTime.getEntries().get(1).getPoints()).isEqualTo(140);
     }
+
+    @Test
+    @DisplayName("getPublicUserProfile, getUserBadges, getAllAvailableBadges và awardBadgeToUser hoạt động đúng với UUID, @username, email")
+    void publicProfileAndBadges_ShouldWorkAcrossIdentifiers() {
+        UUID uid = UUID.randomUUID();
+        Badge b1 = Badge.builder().id(UUID.randomUUID()).code("FIRST_UPLOAD").name("Người Tiên Phong").description("desc").iconUrl("icon").build();
+        User user = User.builder()
+                .id(uid)
+                .email("u@dedocu.vn")
+                .username("u1")
+                .fullName("User One")
+                .badges(new java.util.HashSet<>(List.of(b1)))
+                .build();
+
+        when(userRepository.findById(uid)).thenReturn(Optional.of(user));
+        when(userRepository.findByUsername("u1")).thenReturn(Optional.of(user));
+        when(userRepository.findByUsername("u@dedocu.vn")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("u@dedocu.vn")).thenReturn(Optional.of(user));
+        when(badgeRepository.findAll()).thenReturn(List.of(b1));
+        when(badgeRepository.findByCode("FIRST_UPLOAD")).thenReturn(Optional.of(b1));
+        when(badgeRepository.findByCode("MISSING")).thenReturn(Optional.empty());
+
+        assertThat(userService.getPublicUserProfile(uid.toString()).getUsername()).isEqualTo("u1");
+        assertThat(userService.getPublicUserProfile("@u1").getEmail()).isEqualTo("u@dedocu.vn");
+        assertThat(userService.getUserBadges("u@dedocu.vn")).hasSize(1);
+        assertThat(userService.getAllAvailableBadges()).hasSize(1);
+
+        userService.awardBadgeToUser("u1", "FIRST_UPLOAD");
+        verify(userRepository).save(user);
+
+        assertThatThrownBy(() -> userService.awardBadgeToUser("u1", "MISSING"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> userService.getPublicUserProfile("   "))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("checkAndAwardBadges trao toàn bộ 8 huy hiệu và gửi thông báo Kafka khi đủ điều kiện")
+    void checkAndAwardBadges_ShouldAwardAllBadgesAndPublishNotifications() {
+        com.network.user_service.event.NotificationEventPublisher publisher =
+                org.mockito.Mockito.mock(com.network.user_service.event.NotificationEventPublisher.class);
+        userService.setNotificationEventPublisher(publisher);
+
+        userService.checkAndAwardBadges(null);
+        userService.checkAndAwardBadges(User.builder().build());
+
+        User superstar = User.builder()
+                .id(UUID.randomUUID())
+                .username("star")
+                .totalUploads(10)
+                .totalLikesReceived(50)
+                .reputationPoints(1500)
+                .totalQuizzesCompleted(10)
+                .followerCount(100)
+                .build();
+
+        for (String code : List.of("FIRST_UPLOAD", "ACTIVE_CONTRIBUTOR", "EXCELLENT_DOC",
+                "TOP_AUTHOR_2025", "REPUTATION_500", "REPUTATION_1500", "QUIZ_MASTER", "GENESIS_LEADER")) {
+            when(badgeRepository.findByCode(code)).thenReturn(Optional.of(
+                    Badge.builder().id(UUID.randomUUID()).code(code).name(code).description("desc").build()
+            ));
+        }
+
+        userService.checkAndAwardBadges(superstar);
+
+        assertThat(superstar.getBadges()).hasSize(8);
+        verify(userRepository).save(superstar);
+        verify(publisher, org.mockito.Mockito.times(8)).publishNotification(
+                eq(superstar.getId()), eq(null), eq(null), eq("BADGE_EARNED"), anyString(), anyString()
+        );
+    }
+
+    @Test
+    @DisplayName("toggleFollow xử lý follow, unfollow, tự follow và isFollowing")
+    void toggleFollow_AndIsFollowing_ShouldHandleAllCases() {
+        com.network.user_service.event.NotificationEventPublisher publisher =
+                org.mockito.Mockito.mock(com.network.user_service.event.NotificationEventPublisher.class);
+        userService.setNotificationEventPublisher(publisher);
+
+        UUID followerId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User follower = User.builder().id(followerId).email("f@dedocu.vn").username("follower").fullName("").followerCount(0).followingCount(0).build();
+        User target = User.builder().id(targetId).email("t@dedocu.vn").username("target").followerCount(0).followingCount(0).build();
+
+        when(userRepository.findByEmail("f@dedocu.vn")).thenReturn(Optional.of(follower));
+        when(userRepository.findByUsername("target")).thenReturn(Optional.of(target));
+        when(userRepository.findByUsername("follower")).thenReturn(Optional.of(follower));
+
+        // Self-follow -> 400
+        assertThatThrownBy(() -> userService.toggleFollow("f@dedocu.vn", "follower"))
+                .isInstanceOf(AppException.class);
+
+        // Follow new
+        when(userFollowRepository.existsByIdFollowerIdAndIdFollowingId(followerId, targetId)).thenReturn(false);
+        var followRes = userService.toggleFollow("f@dedocu.vn", "target");
+        assertThat(followRes.getIsFollowing()).isTrue();
+        assertThat(followRes.getFollowerCount()).isEqualTo(1);
+        verify(publisher).publishNotification(eq(targetId), eq(followerId), eq(null), eq("USER_FOLLOWED"), anyString(), anyString());
+
+        // Unfollow
+        when(userFollowRepository.existsByIdFollowerIdAndIdFollowingId(followerId, targetId)).thenReturn(true);
+        var unfollowRes = userService.toggleFollow("f@dedocu.vn", "target");
+        assertThat(unfollowRes.getIsFollowing()).isFalse();
+        assertThat(unfollowRes.getFollowerCount()).isEqualTo(0);
+
+        // isFollowing edge cases
+        assertThat(userService.isFollowing(null, "target")).isFalse();
+        when(userRepository.findByEmail("unknown@dedocu.vn")).thenReturn(Optional.empty());
+        assertThat(userService.isFollowing("unknown@dedocu.vn", "target")).isFalse();
+        assertThat(userService.isFollowing("f@dedocu.vn", "target")).isTrue();
+        when(userRepository.findByUsername("missing")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("missing")).thenReturn(Optional.empty());
+        assertThat(userService.isFollowing("f@dedocu.vn", "missing")).isFalse();
+    }
+
+    @Test
+    @DisplayName("getUserSummariesBatch, getUserSummary not found, getSuggestedUsers fallback và deleteAccount")
+    void batchSummarySuggestedAndDelete_EdgeCases() {
+        UUID u1 = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        User user1 = User.builder().id(u1).username("u1").badges(java.util.Set.of(
+                Badge.builder().name("BadgeName").build()
+        )).build();
+
+        assertThat(userService.getUserSummariesBatch(null)).isEmpty();
+        assertThat(userService.getUserSummariesBatch(List.of())).isEmpty();
+
+        when(userRepository.findAllById(List.of(u1, missing))).thenReturn(List.of(user1));
+        List<UserSummaryDto> batch = userService.getUserSummariesBatch(List.of(u1, missing, u1));
+        assertThat(batch).hasSize(1);
+        assertThat(batch.get(0).getBadge()).isEqualTo("BadgeName");
+
+        when(userRepository.findById(missing)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> userService.getUserSummary(missing)).isInstanceOf(ResourceNotFoundException.class);
+
+        when(userRepository.findByEmail("missing@dedocu.vn")).thenReturn(Optional.empty());
+        when(userRepository.findTopSuggestedUsers(any(Pageable.class))).thenReturn(List.of(user1));
+        assertThat(userService.getSuggestedUsers("missing@dedocu.vn", 5)).hasSize(1);
+
+        when(userRepository.findByEmail("u1@dedocu.vn")).thenReturn(Optional.of(user1));
+        userService.deleteAccount("u1@dedocu.vn");
+        verify(userRepository).delete(user1);
+        assertThatThrownBy(() -> userService.deleteAccount("missing@dedocu.vn")).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("deductPoints và getBalance xử lý đầy đủ idempotency, thiếu điểm, trùng lặp và thành công")
+    void deductPointsAndGetBalance_AllBranches() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).uploadPointsBalance(50).build();
+
+        assertThatThrownBy(() -> userService.deductPoints(userId, 0, "k1"))
+                .isInstanceOf(AppException.class);
+
+        when(pointTransactionRepository.findByIdempotencyKey("k-exist"))
+                .thenReturn(Optional.of(com.network.user_service.entity.PointTransaction.builder().build()));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        assertThat(userService.deductPoints(userId, 10, "k-exist")).isEqualTo(50);
+
+        when(pointTransactionRepository.findByIdempotencyKey("k-new")).thenReturn(Optional.empty());
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
+        assertThatThrownBy(() -> userService.deductPoints(userId, 100, "k-new"))
+                .isInstanceOf(AppException.class);
+
+        when(pointTransactionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(userService.deductPoints(userId, 20, "k-new")).isEqualTo(30);
+        assertThat(userService.getBalance(userId)).isEqualTo(30);
+
+        when(pointTransactionRepository.save(any())).thenThrow(new org.springframework.dao.DataIntegrityViolationException("dup"));
+        assertThatThrownBy(() -> userService.deductPoints(userId, 10, "k-dup"))
+                .isInstanceOf(AppException.class);
+        UUID missingId = UUID.randomUUID();
+        when(userRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> userService.getBalance(missingId)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("recordReputationEvent xử lý validation, DataIntegrityViolationException và thông báo TIER_UP")
+    void recordReputationEvent_EdgeCasesAndTierUp() {
+        com.network.user_service.event.NotificationEventPublisher publisher =
+                org.mockito.Mockito.mock(com.network.user_service.event.NotificationEventPublisher.class);
+        userService.setNotificationEventPublisher(publisher);
+
+        UUID userId = UUID.randomUUID();
+        assertThatThrownBy(() -> userService.recordReputationEvent(null, RecordReputationEventRequest.builder().actionType("UPLOAD_DOC").build()))
+                .isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> userService.recordReputationEvent(userId, RecordReputationEventRequest.builder().actionType(" ").build()))
+                .isInstanceOf(AppException.class);
+
+        User user = User.builder().id(userId).username("u1").reputationPoints(95).uploadPointsBalance(10).build();
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.recordReputationEvent(userId, RecordReputationEventRequest.builder().actionType("UNKNOWN").build()))
+                .isInstanceOf(AppException.class);
+
+        when(reputationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        ReputationEventResponse tierUpRes = userService.recordReputationEvent(userId,
+                RecordReputationEventRequest.builder().actionType("UPLOAD_DOC").description("Custom desc").build());
+        assertThat(tierUpRes.getScholarTitle()).isEqualTo("Chuyên Gia");
+        verify(publisher).publishNotification(eq(userId), eq(null), eq(null), eq("TIER_UP"), anyString(), anyString());
+
+        when(reputationLogRepository.save(any())).thenThrow(new org.springframework.dao.DataIntegrityViolationException("dup"));
+        ReputationEventResponse dupRes = userService.recordReputationEvent(userId,
+                RecordReputationEventRequest.builder().actionType("RECEIVE_LIKE").idempotencyKey("k-dup").build());
+        assertThat(dupRes.isDuplicateSkipped()).isTrue();
+    }
+
+    @Test
+    @DisplayName("getLeaderboard xử lý danh sách rỗng, monthly, period không hợp lệ và fallback all-time")
+    void getLeaderboard_EmptyMonthlyAndFallback() {
+        when(userRepository.findAllActiveNonAdminUsers()).thenReturn(List.of());
+        LeaderboardResponse emptyRes = userService.getLeaderboard(null, 10, null);
+        assertThat(emptyRes.getPeriod()).isEqualTo("weekly");
+        assertThat(emptyRes.getEntries()).isEmpty();
+
+        UUID u1Id = UUID.randomUUID();
+        User u1 = User.builder().id(u1Id).email("u1@dedocu.vn").username("u1").reputationPoints(200).build();
+        when(userRepository.findAllActiveNonAdminUsers()).thenReturn(List.of(u1));
+        when(userRepository.findByEmail("u1@dedocu.vn")).thenReturn(Optional.of(u1));
+        when(reputationLogRepository.sumPointsByUserSince(any())).thenReturn(List.of());
+        when(reputationLogRepository.countActionsByUserSince(eq("RECEIVE_BOOKMARK"), any())).thenReturn(List.of());
+
+        LeaderboardResponse monthlyFallback = userService.getLeaderboard("monthly", 10, "u1@dedocu.vn");
+        assertThat(monthlyFallback.getPeriod()).isEqualTo("monthly");
+        assertThat(monthlyFallback.getEntries().get(0).getPoints()).isEqualTo(200);
+        assertThat(monthlyFallback.getPointsToNextRank()).isEqualTo(0);
+
+        LeaderboardResponse invalidPeriod = userService.getLeaderboard("yearly", 10, null);
+        assertThat(invalidPeriod.getPeriod()).isEqualTo("weekly");
+    }
 }

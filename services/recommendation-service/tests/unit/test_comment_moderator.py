@@ -32,10 +32,11 @@ def test_moderate_severe_and_mild_toxic_comments():
     mod = PhoBERTCommentModerator()
 
     # Severe toxic -> Tier 1 instant REJECT
-    res_severe = mod.moderate("m xạo lol à tài liệu như cứt")
-    assert res_severe["label"] == "TOXIC_OFFENSIVE"
-    assert res_severe["is_toxic"] is True
-    assert res_severe["action_suggested"] == "REJECT"
+    for severe in ["m xạo lol à tài liệu như cứt", "cc", "ccc", "cccc", "bình thường mà con chó", "dmm", "vlll"]:
+        res_severe = mod.moderate(severe)
+        assert res_severe["label"] == "TOXIC_OFFENSIVE", f"Failed on {severe}"
+        assert res_severe["is_toxic"] is True
+        assert res_severe["action_suggested"] == "REJECT", f"Failed on {severe}"
 
     # Mild toxic -> HIDE_AND_FLAG (blurred warning)
     res_mild = mod.moderate("Tài liệu rác rưởi vớ vẩn phí điểm mở khóa quá")
